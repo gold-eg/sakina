@@ -202,6 +202,7 @@ var st = {
   delConfirm: false, suspConfirm: null,
   push: { title: '', text: '', to: 'all', pick: '', target: null, confirm: false, result: '', err: '' },
   stats: null, settings: null, settingsForm: null,
+  subs: null, subsBusy: false, actConfirm: null, actMonths: 1,
   seedCount: null, seedConfirm: false, reportProfile: null,
   edit: null, editForm: null,
 };
@@ -213,6 +214,7 @@ function render(){ app.innerHTML = st.view === 'login' ? viewLogin()
   : st.view === 'push' ? viewPush()
   : st.view === 'stats' ? viewStats()
   : st.view === 'settings' ? viewSettings()
+  : st.view === 'subs' ? viewSubs()
   : st.view === 'reports' ? viewReports()
   : st.view === 'report' ? viewReport()
   : '<div class="empty">بتحميل…</div>';
@@ -227,9 +229,11 @@ function segBar(){
     return '<button class="btn ' + (st.section === v ? '' : 'ghost') + ' sm" data-a="section" data-v="' + v + '" ' +
       'style="flex:1;font-size:13.5px;padding:10px 6px">' + label + (n != null ? ' <span style="opacity:.65">' + n + '</span>' : '') + '</button>';
   }
-  return '<div style="display:flex;gap:8px;margin:0 0 12px">' +
+  var newSubs = (st.subs || []).filter(function(r){ return r.status === 'new'; }).length;
+  return '<div style="display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px">' +
     b('accounts', 'الحسابات', st.accounts.length || null) +
     b('reports', 'الإبلاغات', st.reports.length || null) +
+    b('subs', 'طلبات', newSubs || null) +
     b('push', 'إشعار', null) +
     b('stats', 'أرقام', null) +
     b('settings', 'إعدادات', null) + '</div>';
@@ -512,6 +516,93 @@ function pushConfirm(tgtLabel){
     '</div></div>';
 }
 
+/* ================== طلبات الاشتراك ================== */
+var PLAN_AR = { basic20: 'زيادة لايكات', plus40: 'بريميوم', pro60: 'بريميوم + تعزيز' };
+var ST_AR = { new: 'جديد', contacted: 'اتكلمت معاه', done: 'متفعّل', canceled: 'ملغي' };
+function planAr(p){ return PLAN_AR[p] || p || '—'; }
+function statusPill(s){
+  var tone = s === 'new' ? 'background:rgba(233,188,119,.16);color:#E9BC77'
+           : s === 'done' ? 'background:rgba(123,211,172,.16);color:#7BD3AC'
+           : s === 'canceled' ? 'background:rgba(233,137,123,.16);color:#E9897B'
+           : 'background:rgba(255,255,255,.08);color:#B9BEC9';
+  return '<span class="pill" style="' + tone + '">' + esc(ST_AR[s] || s || '—') + '</span>';
+}
+function openReceipt(path){
+  if(!path){ st.err = 'الطلب ده مفيهوش صورة تحويل.'; render(); return; }
+  api('/storage/v1/object/sign/receipts/' + path, { method: 'POST', body: { expiresIn: 600 } })
+    .then(function(res){
+      var u = (res && (res.signedURL || res.signedUrl)) || '';
+      if(!u){ st.err = 'مش قادر أفتح الصورة.'; render(); return; }
+      window.open(CFG.URL + '/storage/v1' + u, '_blank');
+    })
+    .catch(function(e){ st.err = 'مش قادر أفتح الصورة: ' + String(e.message || '').slice(0, 80); render(); });
+}
+function viewSubs(){
+  var rows = st.subs || [];
+  var list = rows.map(function(r){
+    return '<div class="card"' + (r.status === 'new' ? ' style="border-color:rgba(233,188,119,.45)"' : '') + '>' +
+      '<div class="row">' +
+        '<div class="av" style="color:#E9BC77">' + esc((r.name || r.email || '?').slice(0,1)) + '</div>' +
+        '<div style="flex:1;min-width:0">' +
+          '<div class="nm">' + esc(r.name || r.user_name || 'بدون اسم') + ' ' + statusPill(r.status) + '</div>' +
+          '<div class="em">' + esc(r.email || '—') + '</div>' +
+          '<div style="margin-top:6px">' +
+            '<span class="chip" style="background:rgba(233,188,119,.12);color:#E9BC77">' + esc(planAr(r.plan)) + '</span>' +
+            (r.phone ? '<a class="chip" href="tel:' + esc(r.phone) + '" style="text-decoration:none">' + esc(r.phone) + '</a>' : '') +
+            (r.premium ? '<span class="chip" style="color:#7BD3AC">بريميوم شغال</span>' : '') +
+          '</div>' +
+          '<div class="hint" style="margin-top:6px">' + esc(ago(r.created_at)) +
+            (r.ends_at ? ' · اشتراك لحد ' + esc(String(r.ends_at).slice(0,10)) : '') + '</div>' +
+        '</div>' +
+      '</div>' +
+      '<div class="wrapbtns">' +
+        (r.receipt_path ? '<button class="btn ghost sm" style="flex:1" data-a="receipt" data-path="' + esc(r.receipt_path) + '">صورة التحويل</button>' : '<div style="flex:1"></div>') +
+        (r.status === 'new'
+          ? '<button class="btn sm" style="flex:1" data-a="askactivate" data-id="' + esc(r.id) + '">فعّل الخطة</button>'
+          : '<button class="btn ghost sm" style="flex:1" data-a="askactivate" data-id="' + esc(r.id) + '">فعّل تاني</button>') +
+      '</div>' +
+      (st.actConfirm === r.id ? activateModal(r) : '') +
+    '</div>';
+  }).join('');
+  return shell('طلبات الاشتراك (' + rows.length + ')',
+    segBar() +
+    (st.subsBusy && !rows.length ? '<div class="empty">بتحميل الطلبات…</div>' :
+      (rows.length ? '<div class="list">' + list + '</div>' : '<div class="empty">مفيش طلبات اشتراك لسه.</div>')) +
+    (st.err ? '<div class="err" style="margin-top:10px">' + esc(st.err) + '</div>' : ''),
+    {});
+}
+function activateModal(r){
+  var months = st.actMonths || 1;
+  function mchip(v){
+    return '<button class="btn ' + (months === v ? '' : 'ghost') + ' sm" data-a="actmonths" data-v="' + v + '" style="flex:1">' + v + ' شهر</button>';
+  }
+  return '<div class="modal" data-a="cancelact-bg"><div class="panel">' +
+    '<div class="grab"></div>' +
+    '<h3>تفعيل ' + esc(planAr(r.plan)) + '</h3>' +
+    '<div class="card" style="padding:12px;margin:10px 0">' +
+      '<div class="nm">' + esc(r.name || 'بدون اسم') + '</div>' +
+      '<div class="em">' + esc(r.email || '—') + '</div>' +
+    '</div>' +
+    '<div class="hint2">هيتفتح له: ' + (r.plan === 'basic20' ? '20 لايك في اليوم' : (r.plan === 'pro60' ? 'بريميوم + تعزيز + 30 لايك' : 'بريميوم + 30 لايك')) + '، والطلب هيتعلّم إنه خلص.</div>' +
+    '<div style="display:flex;gap:8px;margin-top:10px">' + mchip(1) + mchip(3) + mchip(12) + '</div>' +
+    '<div class="wrapbtns" style="margin-top:12px">' +
+      '<button class="btn ghost" style="flex:1" data-a="cancelact">إلغاء</button>' +
+      '<button class="btn" style="flex:1" data-a="doactivate" data-id="' + esc(r.id) + '" ' + (st.busy?'disabled':'') + '>' + (st.busy?'بيفعّل…':'فعّل ' + months + ' شهر') + '</button>' +
+    '</div><div style="height:6px"></div>' +
+    '</div></div>';
+}
+function loadSubs(){
+  st.subsBusy = true;
+  return rpc('admin_sub_requests').then(function(rows){
+    st.subsBusy = false; st.subs = rows || []; return st.subs;
+  }).catch(function(e){
+    st.subsBusy = false; st.subs = [];
+    st.err = (String(e.message||'').indexOf('does not exist') >= 0 || String(e.message||'').indexOf('Could not find') >= 0)
+      ? 'دالة الطلبات لسه مش موجودة — شغّل sakina-admin-subs-1.sql.' : arErr(e.message);
+    return [];
+  });
+}
+
 /* ================== الأرقام ================== */
 function statCard(label, v, tone){
   return '<div class="card" style="padding:12px;flex:1 1 46%">' +
@@ -792,11 +883,13 @@ document.addEventListener('click', function(e){
   if(a === 'section'){
     st.section = d.v; st.err = ''; st.ok = '';
     st.view = d.v === 'reports' ? 'reports' : d.v === 'push' ? 'push'
-           : d.v === 'stats' ? 'stats' : d.v === 'settings' ? 'settings' : 'accounts';
+           : d.v === 'stats' ? 'stats' : d.v === 'settings' ? 'settings'
+           : d.v === 'subs' ? 'subs' : 'accounts';
     render();
     if(d.v === 'reports') loadReports().then(render);
     if(d.v === 'stats') loadStats().then(render);
     if(d.v === 'settings') loadSettings().then(render);
+    if(d.v === 'subs') loadSubs().then(render);
     return;
   }
   if(a === 'ptarget'){ st.push.to = d.v; st.push.result=''; st.push.err=''; render(); return; }
@@ -877,6 +970,22 @@ document.addEventListener('click', function(e){
       st.busy = false; st.ok = 'الصورة اتشالت من الحساب.';
       return rpc('admin_profile', { p_user: pid });
     }).then(function(pr){ st.busy = false; st.reportProfile = pr; render(); })
+      .catch(function(er){ st.busy = false; st.err = arErr(er.message); render(); });
+    return;
+  }
+  if(a === 'receipt'){ st.err=''; openReceipt(d.path); return; }
+  if(a === 'askactivate'){ st.actConfirm = d.id; st.actMonths = 1; st.err=''; st.ok=''; render(); return; }
+  if(a === 'cancelact'){ st.actConfirm = null; render(); return; }
+  if(a === 'cancelact-bg'){ if(e.target.classList.contains('modal')){ st.actConfirm = null; render(); } return; }
+  if(a === 'actmonths'){ st.actMonths = parseInt(d.v, 10) || 1; render(); return; }
+  if(a === 'doactivate'){
+    var rid = d.id, rm = st.actMonths || 1;
+    st.busy = true; st.err=''; st.ok=''; render();
+    rpc('admin_activate_request', { p_id: rid, p_months: rm }).then(function(res){
+      st.busy = false; st.actConfirm = null;
+      st.ok = 'اتفعّل ' + (res && res.plan ? planAr(res.plan) : '') + ' لحد ' + String((res && res.ends_at) || '').slice(0,10) + '.';
+      return loadSubs();
+    }).then(function(){ render(); })
       .catch(function(er){ st.busy = false; st.err = arErr(er.message); render(); });
     return;
   }

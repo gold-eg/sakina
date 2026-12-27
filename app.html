@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- سكينة v28 — إشعارات + إيقاف حساب + إعدادات من اللوحة (أسعار/بلاد/مدن/نصوص) -->
+<!-- سكينة v29 — إشعارات + إيقاف حساب + إعدادات + ١٨ سنة + حذف الحساب + سياسة الخصوصية -->
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8">
@@ -896,7 +896,7 @@ function arErr(msg){
 /* ============ state ============ */
 const DEF = () => ({
   onboarded: false,
-  me: { name:'', age:'', city:'الإسكندرية', country:'EG', bio:'', photos:[], prayer:'محافظ على الصلوات', marital:'أعزب', looking:'جواز', gender:'male', privatePhotos:true, showDistance:true, premium:false },
+  me: { name:'', age:'', city:'الإسكندرية', country:'EG', bio:'', photos:[], prayer:'محافظ على الصلوات', marital:'أعزب', looking:'جواز', gender:'male', privatePhotos:true, showDistance:true, premium:false, adult:false },
   liked: [], passed: [], passAt: {}, matched: [], chats: {}, people: {}, geo:null, likesRaw: [],
   blocks: [], blockedBy: [], reported: [], likesMe: [], sub: null, req: null,
   filters: { minAge:20, maxAge:35, country:'الكل', prayer:'الكل' }
@@ -906,7 +906,7 @@ let state = DEF();
 try { loadReported(); } catch(e){}
 let ui = { view:'splash', onb:0, step:0, profileId:null, profileFrom:null, chatId:null, filters:false, matchId:null, pickSlot:null, shot:false,
   authMode:'in', email:'', pass:'', authErr:'', busy:false, premiumPrompt:false, premiumId:null, reqPhone:'', reqName:'', reqFile:null, reqPreview:'', reqBusy:false, reqSent:null,
-  safetyId:null, safetyMode:'menu', likesView:false, planPay:null, pushOn:false };
+  safetyId:null, safetyMode:'menu', likesView:false, planPay:null, pushOn:false, delAccount:false, delBusy:false };
 
 function load(){
   try {
@@ -1043,6 +1043,10 @@ async function saveMe(){
   };
   await restUpsert('profiles', row, 'id');
   db.meRow = row;
+  if(me.adult){
+    restPatch('profiles', 'id=eq.' + SB.session.user.id,
+      { adult_confirmed_at: new Date().toISOString() }).catch(function(){});
+  }
 }
 
 let lastPeopleAt = 0;
@@ -1221,9 +1225,14 @@ function startPolling(){
 /* ============ actions ============ */
 function go(v){ ui.view = v; ui.profileId = null; ui.profileFrom = null; ui.filters = false; render(); }
 function toast(msg){
-  const t = $('#toast'); if(!t) return;
-  t.textContent = msg; t.classList.add('on');
-  clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('on'), 2000);
+  const show = () => {
+    const t = $('#toast'); if(!t) return;
+    t.textContent = msg; t.classList.add('on');
+    clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('on'), 2200);
+  };
+  show();
+  setTimeout(show, 0);
+  setTimeout(show, 60);
 }
 
 /* ============ بريميوم ============
@@ -1448,6 +1457,7 @@ async function finishCreate(){
     const age = parseInt(me.age, 10);
     if(!age || age < 18 || age > 90){ toast('السن لازم ١٨ أو أكتر'); ui.step = 0; render(); return; }
     if(!me.gender){ toast('اختار راجل ولا ست'); ui.step = 0; render(); return; }
+    if(!me.adult){ toast('لازم تأكد إنك ١٨ سنة أو أكتر'); ui.step = 0; render(); return; }
     ui.busy = true; render();
     try {
       await saveMe();
@@ -1499,6 +1509,7 @@ function render(){
   if(ui.matchId) html += vMatch(byId(ui.matchId));
   if(ui.premiumPrompt) html += vPremium();
   if(ui.safetyId) html += vSafety();
+  if(ui.delAccount) html += vDeleteAccount();
   if(ui.planPay) html += vPay();
   if(ui.plans && ui.view !== 'plans') html += vPlansSheet();
   html += '<div class="toast" id="toast"></div>';
@@ -1601,7 +1612,11 @@ function vCreate(){
       '<div class="field"><div class="label">البلد</div><select class="input" data-f="country">' + COUNTRIES.map(c => '<option value="' + c[0] + '" ' + (me.country === c[0] ? 'selected' : '') + '>' + c[1] + '</option>').join('') + '</select></div>' +
       '<datalist id="citylist">' + (state.cities || []).map(function(c){ return '<option value="' + esc(c) + '"></option>'; }).join('') + '</datalist>' +
       '<div class="field"><div class="label">أنا</div>' + chipsRow(['راجل','ست'], 'gender', me.gender === 'male' ? 'راجل' : (me.gender === 'female' ? 'ست' : '')) + '</div>' +
-      '<div class="field"><div class="label">الحالة الاجتماعية</div>' + chipsRow(maritalList(), 'marital', me.marital) + '</div>';
+      '<div class="field"><div class="label">الحالة الاجتماعية</div>' + chipsRow(maritalList(), 'marital', me.marital) + '</div>' +
+      '<div class="mrow" data-a="adult" style="cursor:pointer;margin-top:6px;border:1px solid ' + (me.adult ? 'rgba(123,211,172,.5)' : 'rgba(255,255,255,.12)') + '">' +
+        '<span class="ic" style="background:' + (me.adult ? 'rgba(123,211,172,.16)' : 'rgba(255,255,255,.06)') + ';color:' + (me.adult ? '#7BD3AC' : '#9AA0AC') + '">' + (me.adult ? '✓' : '18+') + '</span>' +
+        '<div><div class="t">أنا ١٨ سنة أو أكتر</div>' +
+        '<div class="s">وبوافق على <a href="./privacy.html" target="_blank" style="color:#E9BC77">سياسة الخصوصية</a></div></div></div>';
   } else if(step === 1){
     const slots = [0,1,2].map(i => {
       const p = me.photos[i];
@@ -2002,6 +2017,19 @@ function vLikes(){
 }
 
 /* ============ شاشة الأمان ============ */
+function vDeleteAccount(){
+  const email = REAL && SB.session && SB.session.user ? (SB.session.user.email || '') : '';
+  return '<div class="modal" data-a="closedel-bg"><div class="panel">' +
+    '<div class="grab"></div>' +
+    '<h3 style="color:#E68C7C">حذف حسابي</h3>' +
+    '<div class="hint2" style="line-height:1.9">هيتشال حسابك خالص: البروفايل وصورك، رسايلك، ماتشاتك، لايكاتك، وأي بلاغ إنت طرف فيه. مش هينفع ترجع تاني.</div>' +
+    '<div class="mrow" style="border-color:rgba(230,140,124,.35)"><span class="ic" style="background:rgba(230,140,124,.12);color:#E68C7C">' + I.trash + '</span><div><div class="t">' + esc(email || 'حسابك') + '</div><div class="s">ده الحساب اللي هيتشال</div></div></div>' +
+    '<div style="display:flex;gap:10px;margin-top:12px">' +
+      '<button class="btn ghost" style="flex:1" data-a="closedel">إلغاء</button>' +
+      '<button class="btn" style="flex:1;background:#E68C7C;color:#14151A" data-a="dodeleteacc" ' + (ui.delBusy?'disabled':'') + '>' + (ui.delBusy?'بيحذف…':'احذف نهائيًا') + '</button>' +
+    '</div></div></div>';
+}
+
 function vSafety(){
   const p = ui.safetyId ? byId(ui.safetyId) : null;
   const name = p ? esc(p.name) : 'البروفايل';
@@ -2161,6 +2189,9 @@ function paintThread(id, scroll){
 function vMe(){
   const me = state.me;
   const email = REAL && SB.session && SB.session.user ? (SB.session.user.email || '') : '';
+  const legalRows =
+    '<div class="mrow" data-a="privacy"><span class="ic">' + I.shield + '</span><div><div class="t">سياسة الخصوصية</div><div class="s">إيه اللي بنحفظه ومين بيشوفه</div></div><div class="end">' + I.chevL + '</div></div>' +
+    (REAL ? '<div class="mrow" data-a="askdelacc"><span class="ic" style="background:rgba(230,140,124,.12);color:#E68C7C">' + I.trash + '</span><div><div class="t" style="color:#E68C7C">حذف حسابي</div><div class="s">بيشيل حسابك ورسايلك خالص</div></div><div class="end">' + I.chevL + '</div></div>' : '');
   const outRow = REAL
     ? '<div class="mrow" data-a="signout"><span class="ic" style="background:rgba(230,140,124,.12);color:#E68C7C">' + I.out + '</span><div><div class="t" style="color:#E68C7C">تسجيل الخروج</div><div class="s">' + esc(email) + '</div></div></div>'
     : '<div class="mrow" data-a="reset"><span class="ic" style="background:rgba(230,140,124,.12);color:#E68C7C">' + I.trash + '</span><div><div class="t" style="color:#E68C7C">مسح البيانات</div><div class="s">يرجع التطبيق من الأول</div></div></div>';
@@ -2186,6 +2217,7 @@ function vMe(){
         (ui.pushOn ? '<div class="mrow" data-a="pushtest"><span class="ic">' + I.send + '</span><div><div class="t">ابعت إشعار تجريبي</div><div class="s">عشان تتأكد إنه بيوصلك</div></div><div class="end">' + I.chevL + '</div></div>' : '') +
         '<div class="mrow" data-a="filters"><span class="ic">' + I.filter + '</span><div><div class="t">الفلتر</div><div class="s">' + state.filters.minAge + '–' + state.filters.maxAge + ' سنة</div></div><div class="end">' + I.chevL + '</div></div>' +
         '<div class="mrow" data-a="editme"><span class="ic">' + I.user + '</span><div><div class="t">تعديل البروفايل</div><div class="s">الصور، النبذة، التفاصيل</div></div><div class="end">' + I.chevL + '</div></div>' +
+        legalRows +
         outRow +
       '</div><div style="height:10px"></div></div>' + tabs('me') + '</div>';
 }
@@ -2240,6 +2272,26 @@ async function doAuth(){
     ui.busy = false; ui.authErr = arErr(e.message); render();
   }
 }
+async function doDeleteAccount(){
+  if(ui.delBusy || !REAL) return;
+  ui.delBusy = true; render();
+  try{
+    await sb(REST + '/rpc/delete_my_account', { method: 'POST',
+      headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    ui.delBusy = false; ui.delAccount = false;
+    try{ await apiSignOut(); }catch(e){}
+    signed.clear();
+    state = DEF();
+    db.meRow = null; db.seenMatches = {}; db.lastSig = ''; db.hydrated = false; deckOrder = []; deckCache = { sig:'', ids:[] };
+    ui.view = 'onb'; ui.onb = 0; ui.email = ''; ui.pass = ''; ui.authErr = '';
+    render();
+    toast('حسابك اتحذف. ربنا يوفقك.');
+  }catch(err){
+    ui.delBusy = false; render();
+    toast(arErr(err.message));
+  }
+}
+
 async function doSignOut(){
   await apiSignOut();
   signed.clear();
@@ -2271,6 +2323,12 @@ document.addEventListener('click', function(e){
     case 'auth-switch': ui.authMode = ui.authMode === 'up' ? 'in' : 'up'; ui.authErr = ''; render(); break;
     case 'auth-submit': if(!ui.busy) doAuth(); break;
     case 'signout': if(!ui.busy) doSignOut(); break;
+    case 'adult': state.me.adult = !state.me.adult; save(); render(); break;
+    case 'privacy': try{ window.open('./privacy.html', '_blank'); }catch(e){} break;
+    case 'askdelacc': ui.delAccount = true; render(); break;
+    case 'closedel': ui.delAccount = false; render(); break;
+    case 'closedel-bg': if(e.target.classList.contains('modal')){ ui.delAccount = false; render(); } break;
+    case 'dodeleteacc': doDeleteAccount(); break;
     case 'refresh': syncAll({ force: true, people: true }).then(() => toast('اتحدّث')); break;
     case 'cnext':
       if(ui.busy) break;
