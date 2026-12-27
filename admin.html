@@ -138,6 +138,18 @@ function api(path, opts){
 function rpc(name, args){
   return api('/rest/v1/rpc/' + name, { method: 'POST', body: args || {} });
 }
+function apiFn(name, body){
+  return fetch(CFG.URL + '/functions/v1/' + name, { method: 'POST',
+    headers: { 'apikey': CFG.KEY, 'Content-Type': 'application/json',
+               'Authorization': 'Bearer ' + ((S && S.access_token) || '') },
+    body: JSON.stringify(body || {}) })
+    .then(function(r){ return r.text().then(function(t){
+      var j = null; try { j = t ? JSON.parse(t) : null; } catch(e){ j = t; }
+      if(!r.ok){ var er = new Error((j && (j.error || j.message)) || ('HTTP ' + r.status)); er.status = r.status; throw er; }
+      return j;
+    });});
+}
+
 function login(email, pass){
   return fetch(CFG.URL + '/auth/v1/token?grant_type=password', {
     method: 'POST', headers: { 'apikey': CFG.KEY, 'Content-Type': 'application/json' },
@@ -173,7 +185,10 @@ var st = {
   reports: [],
   report: null, reportMsgs: [],
   activity: {}, openAct: null,
-  delConfirm: false,
+  delConfirm: false, suspConfirm: null,
+  push: { title: '', text: '', to: 'all', pick: '', target: null, confirm: false, result: '', err: '' },
+  stats: null, settings: null, settingsForm: null,
+  seedCount: null, seedConfirm: false, reportProfile: null,
   edit: null, editForm: null,
 };
 var app = document.getElementById('app');
@@ -181,6 +196,9 @@ var app = document.getElementById('app');
 function render(){ app.innerHTML = st.view === 'login' ? viewLogin()
   : st.view === 'accounts' ? viewAccounts()
   : st.view === 'edit' ? viewEdit()
+  : st.view === 'push' ? viewPush()
+  : st.view === 'stats' ? viewStats()
+  : st.view === 'settings' ? viewSettings()
   : st.view === 'reports' ? viewReports()
   : st.view === 'report' ? viewReport()
   : '<div class="empty">بتحميل…</div>';
@@ -197,7 +215,10 @@ function segBar(){
   }
   return '<div style="display:flex;gap:8px;margin:0 0 12px">' +
     b('accounts', 'الحسابات', st.accounts.length || null) +
-    b('reports', 'الإبلاغات', st.reports.length || null) + '</div>';
+    b('reports', 'الإبلاغات', st.reports.length || null) +
+    b('push', 'إشعار', null) +
+    b('stats', 'أرقام', null) +
+    b('settings', 'إعدادات', null) + '</div>';
 }
 function shell(title, body, opts){
   opts = opts || {};
@@ -232,12 +253,13 @@ function viewAccounts(){
     return ((a.name||'') + ' ' + (a.email||'') + ' ' + (a.phone||'') + ' ' + (a.city||'')).toLowerCase().indexOf(q) >= 0;
   });
   var rows = list.map(function(a){
-    return '<div class="card"><div class="row">' +
+    return '<div class="card"' + (a.suspended ? ' style="opacity:.82;border-color:rgba(233,137,123,.45)"' : '') + '><div class="row">' +
       '<div class="av">' + esc((a.name||'?').slice(0,1)) + '</div>' +
       '<div style="flex:1;min-width:0">' +
         '<div class="nm">' + esc(a.name || 'بدون اسم') +
           (a.premium ? ' <span class="pill gold">بريميوم</span>' : '') +
-          (a.is_admin ? ' <span class="pill green">أدمن</span>' : '') + '</div>' +
+          (a.is_admin ? ' <span class="pill green">أدمن</span>' : '') +
+          (a.suspended ? ' <span class="pill" style="background:rgba(233,137,123,.16);color:#E9897B">موقوف</span>' : '') + '</div>' +
         '<div class="em">' + esc(a.email || '—') + (a.phone ? ' · ' + esc(a.phone) : '') + '</div>' +
         (a.last_from ? '<div class="hint" style="margin:5px 0 0;color:#B9BEC9">' +
             'آخر رسالة من <b style="color:#EDEFF5">' + esc(a.last_from) + '</b>' +
@@ -253,8 +275,11 @@ function viewAccounts(){
     '</div>' +
     '<div class="wrapbtns">' +
       '<button class="btn ghost sm" style="flex:1" data-a="edit" data-id="' + esc(a.id) + '">تعديل الحساب</button>' +
-      '<button class="btn ghost sm" style="flex:0 0 34%" data-a="act" data-id="' + esc(a.id) + '">النشاط</button></div>' +
+      '<button class="btn ghost sm" style="flex:0 0 30%" data-a="act" data-id="' + esc(a.id) + '">النشاط</button>' +
+      '<button class="btn ' + (a.suspended ? '' : 'ghost') + ' sm" style="flex:0 0 26%" data-a="asksusp" data-id="' + esc(a.id) + '">' +
+        (a.suspended ? 'تشغيل' : 'إيقاف') + '</button></div>' +
     (st.openAct === a.id ? actList(a.id) : '') +
+    (st.suspConfirm === a.id ? suspModal(a) : '') +
     '</div>';
   }).join('');
   function gchip(v, label, n){
@@ -338,6 +363,26 @@ function viewEdit(){
     (st.delConfirm ? delModal(a) : ''), { back: true });
 }
 
+function suspModal(a){
+  var on = !a.suspended;
+  return '<div class="modal" data-a="cancelsusp-bg"><div class="panel">' +
+    '<div class="grab"></div>' +
+    '<h3 style="color:' + (on ? '#E9897B' : '#7BD3AC') + '">' + (on ? 'إيقاف حساب' : 'تشغيل حساب') + '</h3>' +
+    '<div class="card" style="padding:12px;margin:10px 0">' +
+      '<div class="nm">' + esc(a.name || 'بدون اسم') + '</div>' +
+      '<div class="em">' + esc(a.email || '—') + '</div>' +
+    '</div>' +
+    '<div class="hint2" style="line-height:1.9">' + (on
+      ? 'الحساب ده مش هيقدر يستخدم التطبيق: هيفتح يلاقي رسالة إنه موقوف، ومش هيقدر يبعت رسالة ولا لايك. بياناته بتفضل زي ما هي، وترجع تشغّله في أي وقت.'
+      : 'الحساب هيرجع يستخدم التطبيق عادي من أول ما يفتحه.') + '</div>' +
+    '<div class="wrapbtns">' +
+      '<button class="btn ghost" style="flex:1" data-a="cancelsusp">إلغاء</button>' +
+      '<button class="btn ' + (on ? 'danger' : '') + '" style="flex:1" data-a="dosusp" data-id="' + esc(a.id) + '" data-on="' + (on ? '1' : '0') + '" ' + (st.busy?'disabled':'') + '>' +
+        (st.busy ? 'بيتنفذ…' : (on ? 'أوقف الحساب' : 'شغّل الحساب')) + '</button>' +
+    '</div><div style="height:6px"></div>' +
+    '</div></div>';
+}
+
 function delModal(a){
   return '<div class="modal" data-a="canceldel-bg"><div class="panel">' +
     '<div class="grab"></div>' +
@@ -358,7 +403,213 @@ function delModal(a){
     '</div></div>';
 }
 
+/* ================== إشعار ================== */
+function pushErr(m){
+  var s = String(m || '');
+  if(s.indexOf('not_admin') >= 0) return 'الحساب ده مش أدمن.';
+  if(s.indexOf('no_subscriptions') >= 0 || s.indexOf('sent\":0') >= 0) return 'مفيش أجهزة مسجّلة للإشعارات للحساب ده.';
+  if(s.indexOf('no_config') >= 0) return 'ملف sakina-push-1.sql لسه ما اتشغّلش.';
+  if(s.indexOf('Failed to fetch') >= 0 || s.indexOf('Failed to send') >= 0) return 'دالة admin-notify لسه مش منشورة على سوبابيز.';
+  if(s.indexOf('empty_text') >= 0) return 'اكتب نص الإشعار.';
+  return s.slice(0, 200);
+}
+function viewPush(){
+  var p = st.push;
+  var q = (p.pick || '').trim().toLowerCase();
+  var people = st.accounts.filter(function(a){
+    if(!q) return true;
+    return ((a.name||'') + ' ' + (a.email||'') + ' ' + (a.phone||'')).toLowerCase().indexOf(q) >= 0;
+  }).slice(0, 12);
+  var picked = p.target ? st.accounts.filter(function(a){ return a.id === p.target; })[0] : null;
+  var tgtLabel = p.to === 'all' ? 'كل المستخدمين' : (picked ? (picked.name || picked.email || 'حساب') : 'اختار حساب');
+  return shell('إشعار',
+    segBar() +
+    '<div class="card" style="padding:14px">' +
+      '<label class="f">العنوان</label>' +
+      '<input class="input" data-p="title" maxlength="80" placeholder="سكينة" value="' + esc(p.title) + '">' +
+      '<label class="f" style="margin-top:10px">النص</label>' +
+      '<textarea data-p="text" maxlength="300" placeholder="اكتب الرسالة اللي هتظهر في شريط الإشعارات…">' + esc(p.text) + '</textarea>' +
+      '<div class="hint2" style="margin-top:6px">' + (p.text.length) + '/300</div>' +
+    '</div>' +
+    '<div class="card" style="padding:14px;margin-top:10px">' +
+      '<label class="f">لمين؟</label>' +
+      '<div style="display:flex;gap:8px">' +
+        '<button class="btn ' + (p.to === 'all' ? '' : 'ghost') + ' sm" style="flex:1" data-a="ptarget" data-v="all">كل المستخدمين</button>' +
+        '<button class="btn ' + (p.to === 'one' ? '' : 'ghost') + ' sm" style="flex:1" data-a="ptarget" data-v="one">حساب واحد</button>' +
+      '</div>' +
+      (p.to === 'one' ? (
+        '<div class="search" style="margin-top:10px"><input class="input" data-p="pick" data-pick placeholder="دوّر بالاسم أو الإيميل…" value="' + esc(p.pick) + '"></div>' +
+        '<div class="list" style="margin-top:8px">' + (people.length ? people.map(function(a){
+          return '<div class="card" data-a="ppick" data-id="' + esc(a.id) + '" style="padding:10px;cursor:pointer;' +
+            (p.target === a.id ? 'border-color:#C9A227' : '') + '">' +
+            '<div class="nm" style="font-size:14px">' + esc(a.name || 'بدون اسم') + (p.target === a.id ? ' ✓' : '') + '</div>' +
+            '<div class="em">' + esc(a.email || '—') + '</div></div>';
+        }).join('') : '<div class="empty">مفيش نتايج.</div>') + '</div>'
+      ) : '') +
+    '</div>' +
+    '<div class="card" style="padding:14px;margin-top:10px">' +
+      '<div class="hint2" style="margin-bottom:8px">هيوصل كده:</div>' +
+      '<div style="background:#15171C;border:1px solid var(--line);border-radius:14px;padding:12px;display:flex;gap:10px;align-items:flex-start">' +
+        '<div style="width:34px;height:34px;border-radius:9px;background:#C9A227;color:#14151A;display:flex;align-items:center;justify-content:center;font-weight:700">س</div>' +
+        '<div style="flex:1;min-width:0"><div style="font-size:14px;font-weight:700">' + esc(p.title || 'سكينة') + '</div>' +
+        '<div style="font-size:13px;color:#B9BEC9;margin-top:2px;white-space:pre-wrap">' + esc(p.text || 'نص الإشعار هيظهر هنا') + '</div></div>' +
+      '</div>' +
+      '<div class="hint2" style="margin-top:10px">رايح لـ: <b>' + esc(tgtLabel) + '</b></div>' +
+      '<div class="wrapbtns" style="margin-top:12px">' +
+        '<button class="btn" style="flex:1" data-a="psend" ' + (st.busy?'disabled':'') + '>' + (st.busy?'بيبعت…':'ابعت الإشعار') + '</button>' +
+      '</div>' +
+      (p.result ? '<div class="ok" style="margin-top:10px">' + esc(p.result) + '</div>' : '') +
+      (p.err ? '<div class="err" style="margin-top:10px">' + esc(p.err) + '</div>' : '') +
+    '</div>' +
+    (p.confirm ? pushConfirm(tgtLabel) : ''),
+    {});
+}
+function pushConfirm(tgtLabel){
+  var p = st.push;
+  return '<div class="modal" data-a="pcancel-bg"><div class="panel">' +
+    '<div class="grab"></div>' +
+    '<h3>تأكيد الإرسال</h3>' +
+    '<div class="card" style="padding:12px;margin:10px 0">' +
+      '<div class="nm">' + esc(p.title || 'سكينة') + '</div>' +
+      '<div class="hint2" style="margin-top:4px;white-space:pre-wrap">' + esc(p.text) + '</div>' +
+    '</div>' +
+    '<div class="hint2">هيوصل لـ <b>' + esc(tgtLabel) + '</b> على موبايلاتهم. مفيش رجوع بعد الإرسال.</div>' +
+    '<div class="wrapbtns">' +
+      '<button class="btn ghost" style="flex:1" data-a="pcancel">إلغاء</button>' +
+      '<button class="btn" style="flex:1" data-a="pconfirm" ' + (st.busy?'disabled':'') + '>' + (st.busy?'بيبعت…':'أكد الإرسال') + '</button>' +
+    '</div><div style="height:6px"></div>' +
+    '</div></div>';
+}
+
+/* ================== الأرقام ================== */
+function statCard(label, v, tone){
+  return '<div class="card" style="padding:12px;flex:1 1 46%">' +
+    '<div style="font-size:22px;font-weight:800;color:' + (tone || '#EDEFF5') + '">' + esc(v == null ? '—' : v) + '</div>' +
+    '<div class="hint" style="margin:2px 0 0">' + esc(label) + '</div></div>';
+}
+function viewStats(){
+  var s = st.stats;
+  var body;
+  if(!s){
+    body = '<div class="empty">بتحميل الأرقام…</div>';
+  } else {
+    body = '<div style="display:flex;flex-wrap:wrap;gap:10px">' +
+      statCard('حساب', s.accounts) + statCard('بريميوم', s.premium, '#E9BC77') +
+      statCard('بنات', s.females) + statCard('رجالة', s.males) +
+      statCard('رسالة', s.messages) + statCard('ماتش', s.matches) +
+      statCard('بلاغ', s.reports, '#E9897B') + statCard('موقوف', s.suspended, '#E9897B') +
+      statCard('جديد آخر ٧ أيام', s.new7, '#7BD3AC') + statCard('نشِط آخر ٧ أيام', s.active7, '#7BD3AC') +
+      statCard('رسايل آخر ٧ أيام', s.messages7) + statCard('أجهزة إشعارات', s.devices, '#E9BC77') +
+    '</div>' +
+    '<div class="card" style="padding:14px;margin-top:12px">' +
+      '<div class="nm" style="font-size:15px">بروفايلات تجريبية</div>' +
+      '<div class="hint2" style="margin-top:4px">دي الحسابات اللي اتزرعت عشان التطبيق يبان مليان. امسحها لما يبدأ ناس حقيقيين.</div>' +
+      '<div class="hint" style="margin-top:8px">العدد دلوقتي: <b>' + esc(s.seeded == null ? '—' : s.seeded) + '</b></div>' +
+      '<div class="wrapbtns" style="margin-top:10px">' +
+        '<button class="btn danger" style="flex:1" data-a="askpurge"' + (s.seeded ? '' : ' disabled') + '>مسح البروفايلات التجريبية</button>' +
+      '</div>' +
+    '</div>' +
+    (st.seedConfirm ? purgeModal() : '');
+  }
+  return shell('أرقام', segBar() + body, {});
+}
+function purgeModal(){
+  var n = st.seedCount == null ? '؟' : st.seedCount;
+  return '<div class="modal" data-a="cancelpurge-bg"><div class="panel">' +
+    '<div class="grab"></div>' +
+    '<h3 style="color:#E9897B">مسح البروفايلات التجريبية</h3>' +
+    '<div class="card" style="padding:14px;margin:10px 0;text-align:center">' +
+      '<div style="font-size:30px;font-weight:800;color:#E9897B">' + esc(n) + '</div>' +
+      '<div class="hint">بروفايل هيتشال</div>' +
+    '</div>' +
+    '<div class="hint2" style="line-height:1.9">هيتشال معاهم: رسايلهم، ماتشاتهم، لايكاتهم، والبلاغات اللي هما طرف فيها. ' +
+      'الحسابات الحقيقية مش بتتأثر. مفيش رجوع بعد المسح.</div>' +
+    '<div class="wrapbtns">' +
+      '<button class="btn ghost" style="flex:1" data-a="cancelpurge">إلغاء</button>' +
+      '<button class="btn danger" style="flex:1" data-a="dopurge" ' + (st.busy?'disabled':'') + '>' + (st.busy?'بيمسح…':'امسح ' + esc(n)) + '</button>' +
+    '</div><div style="height:6px"></div>' +
+    '</div></div>';
+}
+function loadStats(){
+  return Promise.all([
+    rpc('admin_stats').catch(function(){ return null; }),
+    rpc('admin_seed_count').catch(function(){ return null; })
+  ]).then(function(res){
+    st.stats = res[0] || {};
+    if(res[1] != null) st.stats.seeded = Number(res[1]);
+    return st.stats;
+  });
+}
+
+/* ================== الإعدادات ================== */
+function loadSettings(){
+  return api('/rest/v1/app_settings?select=*&id=eq.1').then(function(rows){
+    st.settings = (rows && rows[0]) || null;
+    var s = st.settings || { plans: [], countries: [], cities: [], texts: {} };
+    st.settingsForm = {
+      plans: (s.plans || []).map(function(p){ return { id: p.id, name: p.name, price: p.price, anchor: p.anchor, likes: p.likes }; }),
+      countries: (s.countries || []).map(function(c){ return c[0] + ':' + c[1]; }).join('\n'),
+      cities: (s.cities || []).join('\n'),
+      tagline: (s.texts && s.texts.tagline) || '',
+      premium_note: (s.texts && s.texts.premium_note) || '',
+      support: (s.texts && s.texts.support) || ''
+    };
+    return st.settingsForm;
+  }).catch(function(){
+    st.settings = null;
+    st.settingsForm = { plans: [], countries: '', cities: '', tagline: '', premium_note: '', support: '' };
+    st.err = 'جدول الإعدادات لسه مش موجود — شغّل sakina-admin-settings-1.sql الأول.';
+    return st.settingsForm;
+  });
+}
+function viewSettings(){
+  var f = st.settingsForm;
+  if(!f) return shell('إعدادات التطبيق', segBar() + '<div class="empty">بتحميل الإعدادات…</div>', {});
+  var planRows = f.plans.map(function(p, i){
+    return '<div class="card" style="padding:12px;margin-bottom:8px">' +
+      '<div class="nm" style="font-size:14px">' + esc(p.name || p.id) + '</div>' +
+      '<div style="display:flex;gap:8px;margin-top:8px">' +
+        '<div style="flex:1"><label class="f">السعر</label><input class="input" inputmode="numeric" data-s="plan.' + i + '.price" value="' + esc(p.price) + '"></div>' +
+        '<div style="flex:1"><label class="f">قبل الخصم</label><input class="input" inputmode="numeric" data-s="plan.' + i + '.anchor" value="' + esc(p.anchor) + '"></div>' +
+        '<div style="flex:1"><label class="f">لايكات/يوم</label><input class="input" inputmode="numeric" data-s="plan.' + i + '.likes" value="' + esc(p.likes) + '"></div>' +
+      '</div>' +
+      '<div style="margin-top:8px"><label class="f">الاسم في التطبيق</label><input class="input" data-s="plan.' + i + '.name" value="' + esc(p.name) + '"></div>' +
+    '</div>';
+  }).join('');
+  return shell('إعدادات التطبيق',
+    segBar() +
+    '<div class="card" style="padding:14px"><div class="nm" style="font-size:15px">أسعار الاشتراك</div>' +
+      '<div class="hint2" style="margin-top:4px">السعر اللي بيظهر في التطبيق. «قبل الخصم» بيظهر مشطوب.</div></div>' +
+    planRows +
+    '<div class="card" style="padding:14px;margin-top:6px">' +
+      '<div class="nm" style="font-size:15px">البلاد</div>' +
+      '<div class="hint2" style="margin:4px 0 8px">كل بلد في سطر: الكود:الاسم — مثال EG:مصر</div>' +
+      '<textarea data-s="countries" style="min-height:120px;direction:ltr;text-align:left">' + esc(f.countries) + '</textarea>' +
+    '</div>' +
+    '<div class="card" style="padding:14px;margin-top:10px">' +
+      '<div class="nm" style="font-size:15px">المدن</div>' +
+      '<div class="hint2" style="margin:4px 0 8px">كل مدينة في سطر.</div>' +
+      '<textarea data-s="cities" style="min-height:120px">' + esc(f.cities) + '</textarea>' +
+    '</div>' +
+    '<div class="card" style="padding:14px;margin-top:10px">' +
+      '<div class="nm" style="font-size:15px">النصوص</div>' +
+      '<label class="f" style="margin-top:8px">الجملة تحت اسم التطبيق</label>' +
+      '<input class="input" data-s="tagline" value="' + esc(f.tagline) + '">' +
+      '<label class="f" style="margin-top:8px">كلام البريميوم</label>' +
+      '<textarea data-s="premium_note" style="min-height:70px">' + esc(f.premium_note) + '</textarea>' +
+      '<label class="f" style="margin-top:8px">كلمة الدعم</label>' +
+      '<input class="input" data-s="support" value="' + esc(f.support) + '">' +
+    '</div>' +
+    '<div class="wrapbtns" style="margin-top:12px">' +
+      '<button class="btn" style="flex:1" data-a="savesettings" ' + (st.busy?'disabled':'') + '>' + (st.busy?'بيحفظ…':'حفظ الإعدادات') + '</button>' +
+    '</div>' +
+    (st.ok ? '<div class="ok" style="margin-top:10px">' + esc(st.ok) + '</div>' : '') +
+    (st.err ? '<div class="err" style="margin-top:10px">' + esc(st.err) + '</div>' : ''),
+    {});
+}
+
 /* ================== البلاغات ================== */
+
 function viewReports(){
   var rows = st.reports.map(function(r){
     return '<div class="card" data-a="report" data-id="' + esc(r.id) + '" style="cursor:pointer">' +
@@ -387,8 +638,30 @@ function viewReport(){
       '<div class="em">' + esc(r.reporter_email || '—') + ' → ' + esc(r.reported_email || '—') + '</div>' +
       '<div class="hint" style="margin-top:6px">' + (r.messages_count || 0) + ' رسالة · ' + esc(hhmm(r.created_at)) + '</div>' +
     '</div>' +
+    photosBlock(r) +
     '<div class="hint" style="margin:14px 0 6px">نسخة المحادثة وقت البلاغ</div>' +
     (msgs || '<div class="empty">مفيش رسايل محفوظة.</div>'), { back: true });
+}
+
+function photosBlock(r){
+  var pr = st.reportProfile;
+  var photos = (pr && pr.photos) || [];
+  var head = '<div class="hint" style="margin:14px 0 6px">صور الحساب المبلّغ عنه' +
+    (pr && pr.suspended ? ' <span class="pill" style="background:rgba(233,137,123,.16);color:#E9897B">الحساب موقوف</span>' : '') + '</div>';
+  if(!pr) return head + '<div class="empty">مش قادر أجيب صور الحساب.</div>';
+  if(!photos.length) return head + '<div class="empty">الحساب ده مفيش له صور دلوقتي.</div>';
+  return head + '<div style="display:flex;gap:8px;flex-wrap:wrap">' + photos.map(function(u){
+    return '<div style="width:104px">' +
+      '<div style="width:104px;height:104px;border-radius:12px;overflow:hidden;background:#1A1C22;border:1px solid var(--line)">' +
+        '<img src="' + esc(u) + '" style="width:100%;height:100%;object-fit:cover" onerror="this.style.display=\'none\'">' +
+      '</div>' +
+      '<button class="btn ghost sm" style="width:104px;margin-top:6px;font-size:12px" data-a="rmphoto" data-id="' + esc(r.reported_id || '') + '" data-url="' + esc(u) + '" ' + (st.busy?'disabled':'') + '>شيل الصورة</button>' +
+    '</div>';
+  }).join('') + '</div>' +
+  '<div class="wrapbtns" style="margin-top:10px">' +
+    '<button class="btn danger" style="flex:1" data-a="suspendfromreport" data-id="' + esc(r.reported_id || '') + '">إيقاف الحساب</button>' +
+  '</div>' +
+  (st.ok ? '<div class="ok" style="margin-top:10px">' + esc(st.ok) + '</div>' : '');
 }
 
 /* ================== تحميل البيانات ================== */
@@ -405,10 +678,13 @@ function loadReports(){
   }).catch(function(e){ st.busy = false; st.err = arErr(e.message); });
 }
 function openReport(id){
-  st.busy = true; st.err = '';
+  st.busy = true; st.err = ''; st.reportProfile = null; st.ok = '';
   var r = st.reports.filter(function(x){ return x.id === id; })[0] || null;
-  return rpc('admin_report_detail', { p_report: id }).then(function(rows){
-    st.reportMsgs = rows || []; st.report = r; st.view = 'report'; st.busy = false; render();
+  var detail = rpc('admin_report_detail', { p_report: id });
+  var prof = (r && r.reported_id) ? rpc('admin_profile', { p_user: r.reported_id }).catch(function(){ return null; }) : Promise.resolve(null);
+  return Promise.all([detail, prof]).then(function(res){
+    st.reportMsgs = res[0] || []; st.reportProfile = res[1] || null;
+    st.report = r; st.view = 'report'; st.busy = false; render();
   }).catch(function(e){ st.busy = false; st.err = arErr(e.message); render(); });
 }
 function doLogin(){
@@ -483,12 +759,110 @@ document.addEventListener('click', function(e){
   if(a === 'gfilter'){ st.g = d.v; st.q = ''; render(); return; }
   if(a === 'section'){
     st.section = d.v; st.err = ''; st.ok = '';
-    st.view = d.v === 'reports' ? 'reports' : 'accounts';
+    st.view = d.v === 'reports' ? 'reports' : d.v === 'push' ? 'push'
+           : d.v === 'stats' ? 'stats' : d.v === 'settings' ? 'settings' : 'accounts';
     render();
     if(d.v === 'reports') loadReports().then(render);
+    if(d.v === 'stats') loadStats().then(render);
+    if(d.v === 'settings') loadSettings().then(render);
+    return;
+  }
+  if(a === 'ptarget'){ st.push.to = d.v; st.push.result=''; st.push.err=''; render(); return; }
+  if(a === 'ppick'){ st.push.target = d.id; st.push.pick=''; st.push.result=''; st.push.err=''; render(); return; }
+  if(a === 'psend'){
+    var pp = st.push;
+    if(!String(pp.text).trim()){ pp.err = 'اكتب نص الإشعار الأول.'; render(); return; }
+    if(pp.to === 'one' && !pp.target){ pp.err = 'اختار الحساب اللي هيوصله.'; render(); return; }
+    pp.err=''; pp.result=''; pp.confirm = true; render(); return;
+  }
+  if(a === 'pcancel'){ st.push.confirm = false; render(); return; }
+  if(a === 'pcancel-bg'){ if(e.target.classList.contains('modal')){ st.push.confirm = false; render(); } return; }
+  if(a === 'pconfirm'){
+    var b2 = { title: st.push.title, text: st.push.text };
+    if(st.push.to === 'one') b2.to = st.push.target;
+    st.busy = true; st.push.confirm = false; st.push.err=''; st.push.result=''; render();
+    apiFn('admin-notify', b2).then(function(res){
+      st.busy = false;
+      var n = (res && res.users) || 0, dcount = (res && res.sent) || 0;
+      st.push.result = dcount ? ('اتبعت لـ ' + n + ' حساب على ' + dcount + ' جهاز.') : 'مفيش أجهزة مسجّلة — الحساب لازم يفتح التطبيق ويفعّل الإشعارات الأول.';
+      st.push.text = ''; st.push.title = '';
+      render();
+    }).catch(function(er){ st.busy = false; st.push.err = pushErr(er.message); render(); });
+    return;
+  }
+  if(a === 'askpurge'){
+    st.seedConfirm = true; st.busy = true; render();
+    rpc('admin_seed_count').then(function(n){
+      st.seedCount = (n == null ? null : Number(n)); st.busy = false; render();
+    }).catch(function(er){ st.busy = false; st.err = arErr(er.message); render(); });
+    return;
+  }
+  if(a === 'cancelpurge'){ st.seedConfirm = false; render(); return; }
+  if(a === 'cancelpurge-bg'){ if(e.target.classList.contains('modal')){ st.seedConfirm = false; render(); } return; }
+  if(a === 'dopurge'){
+    st.busy = true; render();
+    rpc('admin_purge_seeded').then(function(res){
+      st.busy = false; st.seedConfirm = false; st.seedCount = null;
+      st.ok = 'اتمسح ' + ((res && res.profiles) || 0) + ' بروفايل تجريبي.';
+      return Promise.all([loadStats(), loadAccounts()]);
+    }).then(function(){ render(); })
+      .catch(function(er){ st.busy = false; st.err = arErr(er.message); render(); });
+    return;
+  }
+  if(a === 'savesettings'){
+    var ff = st.settingsForm || {};
+    var plans = (ff.plans || []).map(function(p){
+      return { id: p.id, name: String(p.name || '').trim(), price: +p.price || 0,
+               anchor: +p.anchor || 0, likes: +p.likes || 0,
+               premium: p.id !== 'free' && p.id !== 'basic20', boost: p.id === 'pro60' };
+    });
+    var countries = String(ff.countries || '').split('\n').map(function(l){ return l.trim(); })
+      .filter(Boolean).map(function(l){ var i = l.indexOf(':'); return i > 0 ? [l.slice(0,i).trim(), l.slice(i+1).trim()] : [l, l]; });
+    var cities = String(ff.cities || '').split('\n').map(function(l){ return l.trim(); }).filter(Boolean);
+    var texts = { tagline: ff.tagline, premium_note: ff.premium_note, support: ff.support };
+    if(!plans.length || !countries.length){ st.err = 'لازم خطة واحدة وبلد واحد على الأقل.'; render(); return; }
+    st.busy = true; st.err = ''; st.ok = ''; render();
+    rpc('admin_save_settings', { p_patch: { plans: plans, countries: countries, cities: cities, texts: texts } })
+      .then(function(){ st.busy = false; st.ok = 'الإعدادات اتحفظت — هتظهر في التطبيق من أول تحديث.'; render(); })
+      .catch(function(er){ st.busy = false; st.err = arErr(er.message); render(); });
+    return;
+  }
+  if(a === 'suspendfromreport'){
+    var sid2 = d.id;
+    if(!sid2) return;
+    st.busy = true; render();
+    rpc('admin_suspend', { p_user: sid2, p_on: true }).then(function(){
+      st.busy = false; st.ok = 'الحساب اتوقف.';
+      return rpc('admin_profile', { p_user: sid2 });
+    }).then(function(pr){ st.busy = false; st.reportProfile = pr; render(); })
+      .catch(function(er){ st.busy = false; st.err = arErr(er.message); render(); });
+    return;
+  }
+  if(a === 'rmphoto'){
+    var pid = d.id, purl = d.url;
+    st.busy = true; render();
+    rpc('admin_remove_photo', { p_user: pid, p_url: purl }).then(function(){
+      st.busy = false; st.ok = 'الصورة اتشالت من الحساب.';
+      return rpc('admin_profile', { p_user: pid });
+    }).then(function(pr){ st.busy = false; st.reportProfile = pr; render(); })
+      .catch(function(er){ st.busy = false; st.err = arErr(er.message); render(); });
     return;
   }
   if(a === 'report'){ openReport(d.id); return; }
+  if(a === 'asksusp'){ st.suspConfirm = d.id; st.err=''; st.ok=''; render(); return; }
+  if(a === 'cancelsusp'){ st.suspConfirm = null; render(); return; }
+  if(a === 'cancelsusp-bg'){ if(e.target.classList.contains('modal')){ st.suspConfirm = null; render(); } return; }
+  if(a === 'dosusp'){
+    var sid = d.id, son = d.on === '1';
+    st.busy = true; st.err = ''; st.ok = ''; render();
+    rpc('admin_suspend', { p_user: sid, p_on: son }).then(function(){
+      st.busy = false; st.suspConfirm = null;
+      st.ok = son ? 'الحساب اتوقف.' : 'الحساب رجع يشتغل.';
+      return loadAccounts();
+    }).then(function(){ render(); })
+      .catch(function(er){ st.busy = false; st.err = arErr(er.message); render(); });
+    return;
+  }
   if(a === 'askdel'){ st.delConfirm = true; st.err=''; st.ok=''; render(); return; }
   if(a === 'canceldel'){ st.delConfirm = false; render(); return; }
   if(a === 'canceldel-bg'){ if(e.target.classList.contains('modal')){ st.delConfirm = false; render(); } return; }
@@ -529,6 +903,33 @@ document.addEventListener('input', function(e){
     return;
   }
   if(t.dataset && t.dataset.f && st.editForm){ st.editForm[t.dataset.f] = t.value; return; }
+  if(t.dataset && t.dataset.s && st.settingsForm){
+    var key = t.dataset.s;
+    if(key.indexOf('plan.') === 0){
+      var parts = key.split('.');
+      var idx = parseInt(parts[1], 10), field = parts[2];
+      if(st.settingsForm.plans[idx]) st.settingsForm.plans[idx][field] = t.value;
+    } else {
+      st.settingsForm[key] = t.value;
+    }
+    return;
+  }
+  if(t.dataset && t.dataset.p && st.push){
+    st.push[t.dataset.p] = t.value;
+    if(t.dataset.p === 'pick'){
+      var pos2 = t.selectionStart; render();
+      var pi = document.querySelector('[data-pick]');
+      if(pi){ pi.focus(); try{ pi.setSelectionRange(pos2,pos2); }catch(e){} }
+      return;
+    }
+    if(t.dataset.p === 'text'){
+      var h = document.querySelector('[data-p="text"]');
+      var n2 = h ? h.value.length : 0;
+      var cnt = document.querySelector('.hint2[data-cnt]');
+      return;
+    }
+    return;
+  }
 });
 document.addEventListener('change', function(e){
   var t = e.target;
