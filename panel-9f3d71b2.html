@@ -202,7 +202,8 @@ var st = {
   delConfirm: false, suspConfirm: null,
   push: { title: '', text: '', to: 'all', pick: '', target: null, confirm: false, result: '', err: '' },
   stats: null, settings: null, settingsForm: null,
-  subs: null, subsBusy: false, actConfirm: null, actMonths: 1,
+  subs: null, subsBusy: false, actConfirm: null, actMonths: 1, actPlan: null,
+  cancelConfirm: null, showDup: false,
   seedCount: null, seedConfirm: false, reportProfile: null,
   edit: null, editForm: null,
 };
@@ -538,7 +539,20 @@ function openReceipt(path){
     .catch(function(e){ st.err = 'مش قادر أفتح الصورة: ' + String(e.message || '').slice(0, 80); render(); });
 }
 function viewSubs(){
-  var rows = st.subs || [];
+  var all = st.subs || [];
+  var groups = {}, order = [];
+  all.forEach(function(r){
+    var k = (r.email || r.id) + '|' + (r.plan || '');
+    if(!groups[k]){ groups[k] = { head: r, extra: [] }; order.push(k); }
+    else { groups[k].extra.push(r); }
+  });
+  var rows = [];
+  order.forEach(function(k){
+    var g = groups[k];
+    rows.push(Object.assign({}, g.head, { _extra: g.extra.length }));
+    if(st.showDup) g.extra.forEach(function(x){ rows.push(Object.assign({}, x, { _dup: true })); });
+  });
+  var hiddenDup = order.reduce(function(n, k){ return n + groups[k].extra.length; }, 0);
   var list = rows.map(function(r){
     return '<div class="card"' + (r.status === 'new' ? ' style="border-color:rgba(233,188,119,.45)"' : '') + '>' +
       '<div class="row">' +
@@ -555,17 +569,23 @@ function viewSubs(){
             (r.ends_at ? ' · اشتراك لحد ' + esc(String(r.ends_at).slice(0,10)) : '') + '</div>' +
         '</div>' +
       '</div>' +
+      (r._dup ? '<div class="hint" style="margin-top:6px">طلب قديم لنفس الحساب</div>' : '') +
       '<div class="wrapbtns">' +
-        (r.receipt_path ? '<button class="btn ghost sm" style="flex:1" data-a="receipt" data-path="' + esc(r.receipt_path) + '">صورة التحويل</button>' : '<div style="flex:1"></div>') +
+        (r.receipt_path ? '<button class="btn ghost sm" style="flex:0 0 30%" data-a="receipt" data-path="' + esc(r.receipt_path) + '">التحويل</button>' : '') +
+        (r.status !== 'canceled' ? '<button class="btn ghost sm" style="flex:1" data-a="askcancel" data-id="' + esc(r.id) + '">إلغاء الطلب</button>' : '') +
         (r.status === 'new'
-          ? '<button class="btn sm" style="flex:1" data-a="askactivate" data-id="' + esc(r.id) + '">فعّل الخطة</button>'
+          ? '<button class="btn sm" style="flex:1" data-a="askactivate" data-id="' + esc(r.id) + '">فعّل</button>'
           : '<button class="btn ghost sm" style="flex:1" data-a="askactivate" data-id="' + esc(r.id) + '">فعّل تاني</button>') +
       '</div>' +
       (st.actConfirm === r.id ? activateModal(r) : '') +
+      (st.cancelConfirm === r.id ? cancelModal(r) : '') +
     '</div>';
   }).join('');
+  var dupBar = hiddenDup ? ('<div style="display:flex;justify-content:flex-end;margin:-4px 0 8px">' +
+      '<button class="btn ghost sm" data-a="toggledup" style="font-size:12px">' +
+      (st.showDup ? 'اخفي الطلبات المكررة' : 'فيه ' + hiddenDup + ' طلب مكرر مخفي — اعرضهم') + '</button></div>') : '';
   return shell('طلبات الاشتراك (' + rows.length + ')',
-    segBar() +
+    segBar() + dupBar +
     (st.subsBusy && !rows.length ? '<div class="empty">بتحميل الطلبات…</div>' :
       (rows.length ? '<div class="list">' + list + '</div>' : '<div class="empty">مفيش طلبات اشتراك لسه.</div>')) +
     (st.err ? '<div class="err" style="margin-top:10px">' + esc(st.err) + '</div>' : ''),
@@ -573,24 +593,60 @@ function viewSubs(){
 }
 function activateModal(r){
   var months = st.actMonths || 1;
+  var chosen = st.actPlan || r.plan;
   function mchip(v){
     return '<button class="btn ' + (months === v ? '' : 'ghost') + ' sm" data-a="actmonths" data-v="' + v + '" style="flex:1">' + v + ' شهر</button>';
   }
+  function pchip(id){
+    var on = chosen === id;
+    var asked = r.plan === id;
+    return '<div data-a="actplan" data-v="' + id + '" style="cursor:pointer;border:1px solid ' + (on ? '#C9A227' : 'var(--line)') +
+      ';border-radius:14px;padding:11px 12px;margin-bottom:8px;background:' + (on ? 'rgba(201,162,39,.08)' : 'transparent') + '">' +
+      '<div style="display:flex;align-items:center;gap:8px">' +
+        '<div style="flex:1;min-width:0">' +
+          '<div class="nm" style="font-size:14px">' + esc(planAr(id)) +
+            (asked ? ' <span class="pill" style="background:rgba(233,188,119,.16);color:#E9BC77">هو طلب ده</span>' : '') + '</div>' +
+          '<div class="hint2" style="margin-top:3px">' + (id === 'basic20' ? '20 لايك في اليوم' : (id === 'pro60' ? 'بريميوم + تعزيز + 30 لايك' : 'بريميوم + 30 لايك')) + '</div>' +
+        '</div>' +
+        '<div style="width:20px;height:20px;border-radius:50%;border:2px solid ' + (on ? '#C9A227' : 'rgba(255,255,255,.25)') + ';display:grid;place-items:center">' +
+          (on ? '<div style="width:10px;height:10px;border-radius:50%;background:#C9A227"></div>' : '') + '</div>' +
+      '</div></div>';
+  }
   return '<div class="modal" data-a="cancelact-bg"><div class="panel">' +
     '<div class="grab"></div>' +
-    '<h3>تفعيل ' + esc(planAr(r.plan)) + '</h3>' +
+    '<h3>تفعيل اشتراك</h3>' +
     '<div class="card" style="padding:12px;margin:10px 0">' +
       '<div class="nm">' + esc(r.name || 'بدون اسم') + '</div>' +
       '<div class="em">' + esc(r.email || '—') + '</div>' +
+      '<div class="hint" style="margin-top:6px">طلب: <b style="color:#E9BC77">' + esc(planAr(r.plan)) + '</b></div>' +
     '</div>' +
-    '<div class="hint2">هيتفتح له: ' + (r.plan === 'basic20' ? '20 لايك في اليوم' : (r.plan === 'pro60' ? 'بريميوم + تعزيز + 30 لايك' : 'بريميوم + 30 لايك')) + '، والطلب هيتعلّم إنه خلص.</div>' +
-    '<div style="display:flex;gap:8px;margin-top:10px">' + mchip(1) + mchip(3) + mchip(12) + '</div>' +
-    '<div class="wrapbtns" style="margin-top:12px">' +
+    '<div class="hint2" style="margin-bottom:8px">هتفعّل أنهي باقة؟</div>' +
+    pchip('basic20') + pchip('plus40') + pchip('pro60') +
+    '<div class="hint2" style="margin:10px 0 8px">لمدة قد إيه؟</div>' +
+    '<div style="display:flex;gap:8px">' + mchip(1) + mchip(3) + mchip(12) + '</div>' +
+    '<div class="wrapbtns" style="margin-top:14px">' +
       '<button class="btn ghost" style="flex:1" data-a="cancelact">إلغاء</button>' +
-      '<button class="btn" style="flex:1" data-a="doactivate" data-id="' + esc(r.id) + '" ' + (st.busy?'disabled':'') + '>' + (st.busy?'بيفعّل…':'فعّل ' + months + ' شهر') + '</button>' +
+      '<button class="btn" style="flex:1" data-a="doactivate" data-id="' + esc(r.id) + '" ' + (st.busy?'disabled':'') + '>' + (st.busy?'بيفعّل…':'فعّل ' + esc(planAr(chosen)) + ' · ' + months + ' شهر') + '</button>' +
     '</div><div style="height:6px"></div>' +
     '</div></div>';
 }
+
+function cancelModal(r){
+  return '<div class="modal" data-a="cancelcancel-bg"><div class="panel">' +
+    '<div class="grab"></div>' +
+    '<h3 style="color:#E9897B">إلغاء الطلب</h3>' +
+    '<div class="card" style="padding:12px;margin:10px 0">' +
+      '<div class="nm">' + esc(r.name || 'بدون اسم') + '</div>' +
+      '<div class="em">' + esc(r.email || '—') + ' · ' + esc(planAr(r.plan)) + '</div>' +
+    '</div>' +
+    '<div class="hint2">الطلب هيتعلّم «ملغي» ومش هيتفعّل حاجة. تقدر ترجّعه بـ«فعّل تاني» لو غلطت.</div>' +
+    '<div class="wrapbtns" style="margin-top:12px">' +
+      '<button class="btn ghost" style="flex:1" data-a="cancelcancel">رجوع</button>' +
+      '<button class="btn danger" style="flex:1" data-a="docancel" data-id="' + esc(r.id) + '" ' + (st.busy?'disabled':'') + '>' + (st.busy?'بيلغي…':'الغي الطلب') + '</button>' +
+    '</div><div style="height:6px"></div>' +
+    '</div></div>';
+}
+
 function loadSubs(){
   st.subsBusy = true;
   return rpc('admin_sub_requests').then(function(rows){
@@ -974,14 +1030,32 @@ document.addEventListener('click', function(e){
     return;
   }
   if(a === 'receipt'){ st.err=''; openReceipt(d.path); return; }
-  if(a === 'askactivate'){ st.actConfirm = d.id; st.actMonths = 1; st.err=''; st.ok=''; render(); return; }
+  if(a === 'askactivate'){
+    var rr = (st.subs || []).filter(function(x){ return x.id === d.id; })[0];
+    st.actConfirm = d.id; st.actMonths = 1; st.actPlan = rr ? rr.plan : null; st.err=''; st.ok=''; render(); return;
+  }
   if(a === 'cancelact'){ st.actConfirm = null; render(); return; }
   if(a === 'cancelact-bg'){ if(e.target.classList.contains('modal')){ st.actConfirm = null; render(); } return; }
   if(a === 'actmonths'){ st.actMonths = parseInt(d.v, 10) || 1; render(); return; }
-  if(a === 'doactivate'){
-    var rid = d.id, rm = st.actMonths || 1;
+  if(a === 'actplan'){ st.actPlan = d.v; render(); return; }
+  if(a === 'toggledup'){ st.showDup = !st.showDup; render(); return; }
+  if(a === 'askcancel'){ st.cancelConfirm = d.id; st.err=''; st.ok=''; render(); return; }
+  if(a === 'cancelcancel'){ st.cancelConfirm = null; render(); return; }
+  if(a === 'cancelcancel-bg'){ if(e.target.classList.contains('modal')){ st.cancelConfirm = null; render(); } return; }
+  if(a === 'docancel'){
+    var cid = d.id;
     st.busy = true; st.err=''; st.ok=''; render();
-    rpc('admin_activate_request', { p_id: rid, p_months: rm }).then(function(res){
+    rpc('admin_set_request_status', { p_id: cid, p_status: 'canceled' }).then(function(){
+      st.busy = false; st.cancelConfirm = null; st.ok = 'الطلب اتلغى.';
+      return loadSubs();
+    }).then(function(){ render(); })
+      .catch(function(er){ st.busy = false; st.err = arErr(er.message); render(); });
+    return;
+  }
+  if(a === 'doactivate'){
+    var rid = d.id, rm = st.actMonths || 1, rp = st.actPlan || null;
+    st.busy = true; st.err=''; st.ok=''; render();
+    rpc('admin_activate_request', { p_id: rid, p_months: rm, p_plan: rp }).then(function(res){
       st.busy = false; st.actConfirm = null;
       st.ok = 'اتفعّل ' + (res && res.plan ? planAr(res.plan) : '') + ' لحد ' + String((res && res.ends_at) || '').slice(0,10) + '.';
       return loadSubs();
