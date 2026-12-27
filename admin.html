@@ -95,6 +95,19 @@ var LOOKINGS = ['جواز','تعارف جاد','صداقة'];
 function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){
   return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
 function countryName(c){ var f = COUNTRIES.filter(function(x){return x[0]===c;})[0]; return f ? f[1] : (c || '—'); }
+function ago(iso){
+  if(!iso) return '';
+  try{
+    var mins = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
+    if(mins < 2) return 'دلوقتي';
+    if(mins < 60) return 'من ' + mins + ' دقيقة';
+    var h = Math.round(mins / 60);
+    if(h < 24) return 'من ' + h + ' ساعة';
+    var dd = Math.round(h / 24);
+    if(dd < 30) return 'من ' + dd + ' يوم';
+    return 'من ' + Math.round(dd / 30) + ' شهر';
+  }catch(e){ return ''; }
+}
 function hhmm(iso){ if(!iso) return ''; try{ var d=new Date(iso);
   return d.toLocaleDateString('ar-EG',{day:'2-digit',month:'2-digit'}) + ' · ' +
          d.toLocaleTimeString('ar-EG',{hour:'2-digit',minute:'2-digit'}); }catch(e){ return ''; } }
@@ -180,6 +193,7 @@ var st = {
   err: '', ok: '', busy: false,
   q: '',
   g: 'female',
+  wsort: 'default',
   accounts: [],
   section: 'accounts',
   reports: [],
@@ -252,6 +266,15 @@ function viewAccounts(){
     if(!q) return true;
     return ((a.name||'') + ' ' + (a.email||'') + ' ' + (a.phone||'') + ' ' + (a.city||'')).toLowerCase().indexOf(q) >= 0;
   });
+  if(st.wsort === 'most'){
+    list = list.slice().sort(function(x, y){ return (y.waiting_count||0) - (x.waiting_count||0); });
+  } else if(st.wsort === 'oldest'){
+    list = list.slice().sort(function(x, y){
+      var wx = x.waiting_count ? new Date(x.waiting_oldest_at || 0).getTime() : Infinity;
+      var wy = y.waiting_count ? new Date(y.waiting_oldest_at || 0).getTime() : Infinity;
+      return wx - wy;
+    });
+  }
   var rows = list.map(function(a){
     return '<div class="card"' + (a.suspended ? ' style="opacity:.82;border-color:rgba(233,137,123,.45)"' : '') + '><div class="row">' +
       '<div class="av">' + esc((a.name||'?').slice(0,1)) + '</div>' +
@@ -269,7 +292,9 @@ function viewAccounts(){
         '<div style="margin-top:4px"><span class="chip">' + esc(a.age || '؟') + ' سنة</span>' +
           '<span class="chip">' + esc(countryName(a.country)) + '</span>' +
           '<span class="chip">' + esc(a.city || '—') + '</span>' +
-          '<span class="chip">' + (a.messages_count||0) + ' رسالة</span></div>' +
+          '<span class="chip">' + (a.messages_count||0) + ' رسالة</span>' +
+          (a.waiting_count ? '<span class="chip" style="background:rgba(233,188,119,.14);color:#E9BC77">⏳ ' + a.waiting_count +
+            ' مستني رد · أقدمها ' + esc(ago(a.waiting_oldest_at)) + '</span>' : '') + '</div>' +
       '</div>' +
       '<div class="sw ' + (a.premium?'on':'') + '" data-a="prem" data-id="' + esc(a.id) + '"><i></i></div>' +
     '</div>' +
@@ -289,8 +314,14 @@ function viewAccounts(){
   var chips = '<div style="display:flex;gap:8px;margin:0 0 10px">' +
       gchip('female', 'البنات', cnt.female) + gchip('male', 'الرجالة', cnt.male) +
       (cnt.none ? gchip('none', 'مش محدد', cnt.none) : '') + gchip('all', 'الكل', st.accounts.length) + '</div>';
+  function wchip(v, label){
+    return '<button class="btn ' + (st.wsort === v ? '' : 'ghost') + ' sm" data-a="wsort" data-v="' + v + '" ' +
+      'style="flex:1;font-size:12.5px;padding:8px 4px">' + label + '</button>';
+  }
+  var waitBar = '<div style="display:flex;gap:6px;margin:0 0 10px">' +
+      wchip('default', 'الافتراضي') + wchip('most', 'أكتر معلّقة') + wchip('oldest', 'أطول انتظار') + '</div>';
   return shell('الحسابات (' + list.length + ')',
-    segBar() + chips +
+    segBar() + chips + waitBar +
     '<div class="search"><input class="input" data-q placeholder="دوّر بالاسم أو الإيميل أو الموبايل…" value="' + esc(st.q) + '"></div>' +
     (st.busy && !st.accounts.length ? '<div class="empty">بتحميل الحسابات…</div>' :
      (list.length ? '<div class="list">' + rows + '</div>' : '<div class="empty">مفيش نتايج.</div>')),
@@ -757,6 +788,7 @@ document.addEventListener('click', function(e){
     return;
   }
   if(a === 'gfilter'){ st.g = d.v; st.q = ''; render(); return; }
+  if(a === 'wsort'){ st.wsort = d.v; render(); return; }
   if(a === 'section'){
     st.section = d.v; st.err = ''; st.ok = '';
     st.view = d.v === 'reports' ? 'reports' : d.v === 'push' ? 'push'
