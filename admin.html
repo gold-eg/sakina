@@ -1,0 +1,536 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0A0B0F">
+<title>سكينة · لوحة الأدمن</title>
+<style>
+:root{--bg:#0A0B0F;--bg2:#12141B;--bg3:#171A23;--line:rgba(255,255,255,.09);--line2:rgba(255,255,255,.16);
+--txt:#EDEFF5;--dim:#8A8E9B;--gold:#E9BC77;--green:#7BD3AC;--red:#E9897B}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--txt);
+font-family:system-ui,-apple-system,'Segoe UI',Tahoma,'Noto Naskh Arabic',sans-serif}
+body{font-size:15px;line-height:1.6}
+#app{min-height:100%;display:flex;flex-direction:column;max-width:640px;margin:0 auto}
+header{position:sticky;top:0;z-index:20;background:rgba(10,11,15,.94);backdrop-filter:blur(14px);
+border-bottom:1px solid var(--line);padding:calc(10px + env(safe-area-inset-top)) 14px 10px;display:flex;align-items:center;gap:10px}
+header h1{font-size:16px;margin:0 4px;font-weight:800;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+header .logo{color:var(--gold);font-weight:900;font-size:15px;width:26px;height:26px;border-radius:9px;background:rgba(233,188,119,.12);display:grid;place-items:center;flex:0 0 auto}
+main{flex:1;padding:12px 14px 90px}
+.btn{border:0;border-radius:14px;padding:13px 16px;font:inherit;font-weight:700;background:var(--gold);color:#191307;cursor:pointer}
+.btn.ghost{background:var(--bg3);color:var(--txt);border:1px solid var(--line2)}
+.btn.sm{padding:8px 12px;font-size:13px;border-radius:11px}
+.btn.danger{background:transparent;color:var(--red);border:1px solid rgba(233,137,123,.4)}
+.btn:disabled{opacity:.5}
+.input,select,textarea{width:100%;background:var(--bg2);border:1px solid var(--line2);border-radius:13px;
+padding:12px 13px;color:var(--txt);font:inherit;font-size:15px;outline:none}
+.input:focus,select:focus,textarea:focus{border-color:var(--gold)}
+textarea{min-height:80px;resize:vertical}
+label.f{display:block;margin:12px 0 6px;font-size:12.5px;color:var(--dim);font-weight:700}
+.card{background:var(--bg2);border:1px solid var(--line);border-radius:16px;padding:12px;margin-bottom:10px}
+.row{display:flex;align-items:center;gap:10px}
+.av{width:40px;height:40px;border-radius:50%;background:var(--bg3);border:1px solid var(--line2);
+display:grid;place-items:center;font-weight:800;color:var(--gold);flex:0 0 auto;font-size:16px}
+.nm{font-weight:800;font-size:15px}
+.em{font-size:12px;color:var(--dim);direction:ltr;text-align:right;word-break:break-all}
+.pill{font-size:10.5px;padding:2px 8px;border-radius:999px;border:1px solid var(--line2);color:var(--dim)}
+.pill.gold{color:var(--gold);border-color:rgba(233,188,119,.4);background:rgba(233,188,119,.08)}
+.pill.green{color:var(--green);border-color:rgba(123,211,172,.35);background:rgba(123,211,172,.08)}
+.sw{width:46px;height:27px;border-radius:999px;background:#2A2E3A;position:relative;flex:0 0 auto;transition:.15s}
+.sw i{position:absolute;top:3px;right:3px;width:21px;height:21px;border-radius:50%;background:#fff;transition:.15s}
+.sw.on{background:var(--gold)}.sw.on i{right:22px}
+.tabs{position:fixed;bottom:0;left:0;right:0;z-index:30;display:flex;max-width:640px;margin:0 auto;
+background:rgba(10,11,15,.96);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+.tabs button{flex:1;background:none;border:0;color:var(--dim);font:inherit;font-size:12.5px;padding:10px 4px 12px;cursor:pointer}
+.tabs button.on{color:var(--gold);font-weight:800}
+.tabs button svg{display:block;margin:0 auto 2px;width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:1.8}
+.msg{max-width:82%;padding:9px 12px;border-radius:14px;margin:6px 0;background:var(--bg3);font-size:14.5px;word-wrap:break-word}
+.msg.mine{background:rgba(233,188,119,.14);border:1px solid rgba(233,188,119,.25);margin-right:auto}
+.msg .who{font-size:10.5px;color:var(--dim);margin-bottom:3px}
+.empty{text-align:center;color:var(--dim);padding:40px 10px;font-size:14px}
+.err{background:rgba(233,137,123,.1);border:1px solid rgba(233,137,123,.35);color:#F3B7AE;
+padding:10px 12px;border-radius:12px;font-size:13.5px;margin:10px 0}
+.ok{background:rgba(123,211,172,.1);border:1px solid rgba(123,211,172,.3);color:#9EE3C4;
+padding:10px 12px;border-radius:12px;font-size:13.5px;margin:10px 0}
+.hint{font-size:12px;color:var(--dim);margin:6px 0 0}
+.search{position:sticky;top:56px;z-index:10;background:var(--bg);padding:6px 0 10px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.back{background:none;border:0;color:var(--gold);font:inherit;font-size:14px;padding:0;cursor:pointer}
+.list{display:flex;flex-direction:column;gap:8px}
+.chip{display:inline-block;font-size:11.5px;color:var(--dim);border:1px solid var(--line2);border-radius:999px;padding:2px 9px;margin:0 0 0 6px}
+.wrapbtns{display:flex;gap:8px;margin-top:12px}
+.login{max-width:380px;margin:8vh auto 0;padding:0 6px}
+.login h2{font-size:22px;margin:0 0 4px}
+.login p{color:var(--dim);font-size:13px;margin:0 0 18px}
+.whoami{font-size:11.5px;color:var(--dim);direction:ltr}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+/* ================== إعدادات ================== */
+var CFG = {
+  URL: 'https://uelazhimgfxkedsbuxqz.supabase.co',
+  KEY: 'sb_publishable_xexr_XRyfRq_Mn6R3R2uUg_qcNSMSh4'
+};
+var LS = 'sakina.admin.v1';
+var COUNTRIES = [['EG','مصر'],['SA','السعودية'],['AE','الإمارات'],['KW','الكويت'],['QA','قطر'],
+  ['BH','البحرين'],['OM','عمان'],['JO','الأردن'],['LB','لبنان'],['SY','سوريا'],['IQ','العراق'],
+  ['PS','فلسطين'],['YE','اليمن'],['SD','السودان'],['LY','ليبيا'],['TN','تونس'],['DZ','الجزائر'],
+  ['MA','المغرب'],['MR','موريتانيا'],['SO','الصومال'],['TR','تركيا'],['US','أمريكا'],['GB','بريطانيا'],
+  ['DE','ألمانيا'],['FR','فرنسا'],['CA','كندا'],['AU','أستراليا'],['ID','إندونيسيا'],['MY','ماليزيا'],
+  ['NG','نيجيريا'],['PK','باكستان'],['KE','كينيا'],['OTHER','دولة تانية']];
+var PRAYERS = ['محافظ على الصلوات','بصلي أحيانًا','ملتزم'];
+var MARITALS = ['أعزب/عزباء','مطلق/مطلقة','أرمل/أرملة'];
+var LOOKINGS = ['جواز','تعارف جاد','صداقة'];
+
+/* ================== أدوات ================== */
+function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){
+  return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+function countryName(c){ var f = COUNTRIES.filter(function(x){return x[0]===c;})[0]; return f ? f[1] : (c || '—'); }
+function hhmm(iso){ if(!iso) return ''; try{ var d=new Date(iso);
+  return d.toLocaleDateString('ar-EG',{day:'2-digit',month:'2-digit'}) + ' · ' +
+         d.toLocaleTimeString('ar-EG',{hour:'2-digit',minute:'2-digit'}); }catch(e){ return ''; } }
+function arErr(m){
+  var s = String(m || '');
+  if(s.indexOf('not_admin') >= 0) return 'الحساب ده مش أدمن. شغّل ملف (٤) في Supabase.';
+  if(s.indexOf('JWT') >= 0 || s.indexOf('invalid claim') >= 0) return 'الجلسة انتهت، سجّل دخول تاني.';
+  if(s.indexOf('Invalid login') >= 0 || s.indexOf('invalid_grant') >= 0) return 'الإيميل أو الباسورد غلط.';
+  if(s.indexOf('Failed to fetch') >= 0 || s.indexOf('NetworkError') >= 0) return 'مفيش نت، جرّب تاني.';
+  if(s.indexOf('not_found') >= 0) return 'الحساب مش موجود.';
+  if(s.indexOf('does not exist') >= 0 || s.indexOf('Could not find the function') >= 0)
+    return 'الدوال لسه مش متتعملة — شغّل ملفات (١) و(٢) في Supabase الأول.';
+  return s.slice(0, 220);
+}
+
+/* ================== الجلسة ================== */
+var S = null;
+try { S = JSON.parse(localStorage.getItem(LS) || 'null'); } catch(e){ S = null; }
+function saveS(){ try{ localStorage.setItem(LS, JSON.stringify(S)); }catch(e){} }
+function clearS(){ S = null; try{ localStorage.removeItem(LS); }catch(e){} }
+
+function api(path, opts){
+  opts = opts || {};
+  var h = { 'apikey': CFG.KEY, 'Content-Type': 'application/json' };
+  if(S && S.access_token) h['Authorization'] = 'Bearer ' + S.access_token;
+  if(opts.headers) for(var k in opts.headers) h[k] = opts.headers[k];
+  return fetch(CFG.URL + path, { method: opts.method || 'GET', headers: h,
+    body: opts.body === undefined ? undefined : JSON.stringify(opts.body) })
+    .then(function(r){
+      return r.text().then(function(t){
+        var j = null; try { j = t ? JSON.parse(t) : null; } catch(e){ j = t; }
+        if(!r.ok){
+          var msg = (j && (j.message || j.error_description || j.msg || j.hint || j.error)) || ('HTTP ' + r.status);
+          var er = new Error(msg); er.status = r.status; er.body = j; throw er;
+        }
+        return j;
+      });
+    });
+}
+function rpc(name, args){
+  return api('/rest/v1/rpc/' + name, { method: 'POST', body: args || {} });
+}
+function login(email, pass){
+  return fetch(CFG.URL + '/auth/v1/token?grant_type=password', {
+    method: 'POST', headers: { 'apikey': CFG.KEY, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: email, password: pass })
+  }).then(function(r){ return r.text().then(function(t){
+    var j = null; try{ j = t ? JSON.parse(t) : null; }catch(e){ j = t; }
+    if(!r.ok) throw new Error((j && (j.error_description || j.msg || j.message)) || ('HTTP ' + r.status));
+    return j;
+  });});
+}
+function refresh(){
+  if(!S || !S.refresh_token) return Promise.reject(new Error('no session'));
+  return fetch(CFG.URL + '/auth/v1/token?grant_type=refresh_token', {
+    method: 'POST', headers: { 'apikey': CFG.KEY, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ refresh_token: S.refresh_token })
+  }).then(function(r){ return r.text().then(function(t){
+    var j = null; try{ j = t ? JSON.parse(t) : null; }catch(e){ j = t; }
+    if(!r.ok) throw new Error('session');
+    S = { access_token: j.access_token, refresh_token: j.refresh_token, email: (j.user && j.user.email) || S.email };
+    saveS(); return S;
+  });});
+}
+
+/* ================== الحالة ================== */
+var st = {
+  view: 'boot',        // boot | login | accounts | edit
+  tab: 'accounts',
+  err: '', ok: '', busy: false,
+  q: '',
+  g: 'female',
+  accounts: [],
+  section: 'accounts',
+  reports: [],
+  report: null, reportMsgs: [],
+  activity: {}, openAct: null,
+  edit: null, editForm: null,
+};
+var app = document.getElementById('app');
+
+function render(){ app.innerHTML = st.view === 'login' ? viewLogin()
+  : st.view === 'accounts' ? viewAccounts()
+  : st.view === 'edit' ? viewEdit()
+  : st.view === 'reports' ? viewReports()
+  : st.view === 'report' ? viewReport()
+  : '<div class="empty">بتحميل…</div>';
+  afterRender();
+}
+function afterRender(){
+  var q = document.querySelector('[data-q]');
+  if(q && st._qfocus){ q.focus(); st._qfocus = false; }
+}
+function segBar(){
+  function b(v, label, n){
+    return '<button class="btn ' + (st.section === v ? '' : 'ghost') + ' sm" data-a="section" data-v="' + v + '" ' +
+      'style="flex:1;font-size:13.5px;padding:10px 6px">' + label + (n != null ? ' <span style="opacity:.65">' + n + '</span>' : '') + '</button>';
+  }
+  return '<div style="display:flex;gap:8px;margin:0 0 12px">' +
+    b('accounts', 'الحسابات', st.accounts.length || null) +
+    b('reports', 'الإبلاغات', st.reports.length || null) + '</div>';
+}
+function shell(title, body, opts){
+  opts = opts || {};
+  return '<header><span class="logo">س</span><h1>' + esc(title) + '</h1>' +
+    (opts.back ? '<button class="back" data-a="back">‹ رجوع</button>' : '') +
+    '<button class="btn ghost sm" data-a="logout">خروج</button></header>' +
+    '<main>' + (st.err ? '<div class="err">' + esc(st.err) + '</div>' : '') +
+    (st.ok ? '<div class="ok">' + esc(st.ok) + '</div>' : '') + body + '</main>' +
+    '';
+}
+/* ================== شاشة الدخول ================== */
+function viewLogin(){
+  return '<main><div class="login">' +
+    '<h2>لوحة أدمن سكينة</h2><p>ادخل بحسابك انت. مفيش حد تاني يقدر يفتحها حتى لو معاه الملف.</p>' +
+    (st.err ? '<div class="err">' + esc(st.err) + '</div>' : '') +
+    '<label class="f">الإيميل</label><input class="input" id="em" type="email" inputmode="email" autocomplete="username" dir="ltr">' +
+    '<label class="f">الباسورد</label><input class="input" id="pw" type="password" autocomplete="current-password" dir="ltr">' +
+    '<div class="wrapbtns"><button class="btn" style="flex:1" data-a="dologin" ' + (st.busy?'disabled':'') + '>' + (st.busy?'بيدخل…':'دخول') + '</button></div>' +
+    '<p class="hint">لو ظهرلك إن الحساب مش أدمن: شغّل ملف (٤) في Supabase وبعدين دخّل تاني.</p>' +
+    '</div></main>';
+}
+
+/* ================== الحسابات ================== */
+function gOf(a){ return (a.gender === 'female' || a.gender === 'male') ? a.gender : 'none'; }
+function viewAccounts(){
+  var q = st.q.trim().toLowerCase();
+  var cnt = { female: 0, male: 0, none: 0 };
+  st.accounts.forEach(function(a){ cnt[gOf(a)]++; });
+  var list = st.accounts.filter(function(a){
+    if(st.g !== 'all' && gOf(a) !== st.g) return false;
+    if(!q) return true;
+    return ((a.name||'') + ' ' + (a.email||'') + ' ' + (a.phone||'') + ' ' + (a.city||'')).toLowerCase().indexOf(q) >= 0;
+  });
+  var rows = list.map(function(a){
+    return '<div class="card"><div class="row">' +
+      '<div class="av">' + esc((a.name||'?').slice(0,1)) + '</div>' +
+      '<div style="flex:1;min-width:0">' +
+        '<div class="nm">' + esc(a.name || 'بدون اسم') +
+          (a.premium ? ' <span class="pill gold">بريميوم</span>' : '') +
+          (a.is_admin ? ' <span class="pill green">أدمن</span>' : '') + '</div>' +
+        '<div class="em">' + esc(a.email || '—') + (a.phone ? ' · ' + esc(a.phone) : '') + '</div>' +
+        (a.last_from ? '<div class="hint" style="margin:5px 0 0;color:#B9BEC9">' +
+            'آخر رسالة من <b style="color:#EDEFF5">' + esc(a.last_from) + '</b>' +
+            (a.last_at ? ' · ' + esc(hhmm(a.last_at)) : '') +
+            (a.new_count ? ' · <span style="color:#7BD3AC">' + a.new_count + ' جديدة</span>' : '') +
+          '</div>' : '') +
+        '<div style="margin-top:4px"><span class="chip">' + esc(a.age || '؟') + ' سنة</span>' +
+          '<span class="chip">' + esc(countryName(a.country)) + '</span>' +
+          '<span class="chip">' + esc(a.city || '—') + '</span>' +
+          '<span class="chip">' + (a.messages_count||0) + ' رسالة</span></div>' +
+      '</div>' +
+      '<div class="sw ' + (a.premium?'on':'') + '" data-a="prem" data-id="' + esc(a.id) + '"><i></i></div>' +
+    '</div>' +
+    '<div class="wrapbtns">' +
+      '<button class="btn ghost sm" style="flex:1" data-a="edit" data-id="' + esc(a.id) + '">تعديل الحساب</button>' +
+      '<button class="btn ghost sm" style="flex:0 0 34%" data-a="act" data-id="' + esc(a.id) + '">النشاط</button></div>' +
+    (st.openAct === a.id ? actList(a.id) : '') +
+    '</div>';
+  }).join('');
+  function gchip(v, label, n){
+    return '<button class="btn ' + (st.g === v ? '' : 'ghost') + ' sm" data-a="gfilter" data-v="' + v + '" ' +
+      'style="flex:1;font-size:13px;padding:9px 6px">' + label + ' <span style="opacity:.65">' + n + '</span></button>';
+  }
+  var chips = '<div style="display:flex;gap:8px;margin:0 0 10px">' +
+      gchip('female', 'البنات', cnt.female) + gchip('male', 'الرجالة', cnt.male) +
+      (cnt.none ? gchip('none', 'مش محدد', cnt.none) : '') + gchip('all', 'الكل', st.accounts.length) + '</div>';
+  return shell('الحسابات (' + list.length + ')',
+    segBar() + chips +
+    '<div class="search"><input class="input" data-q placeholder="دوّر بالاسم أو الإيميل أو الموبايل…" value="' + esc(st.q) + '"></div>' +
+    (st.busy && !st.accounts.length ? '<div class="empty">بتحميل الحسابات…</div>' :
+     (list.length ? '<div class="list">' + rows + '</div>' : '<div class="empty">مفيش نتايج.</div>')),
+    {});
+}
+
+function actList(id){
+  var rows = st.activity[id];
+  if(!rows) return '<div class="hint" style="margin-top:10px">بتحميل…</div>';
+  if(!rows.length) return '<div class="hint" style="margin-top:10px">محدش كلّمه لحد دلوقتي.</div>';
+  return '<div style="margin-top:10px;border-top:1px solid var(--line);padding-top:8px">' +
+    rows.map(function(r){
+      return '<div class="row" style="padding:5px 0">' +
+        '<div class="av" style="width:28px;height:28px;font-size:13px">' + esc((r.sender_name || '?').slice(0,1)) + '</div>' +
+        '<div style="flex:1;min-width:0"><div style="font-size:13.5px">' + esc(r.sender_name || '—') + '</div>' +
+        '<div class="hint" style="margin:0">' + esc(hhmm(r.last_at)) + '</div></div>' +
+        '<div style="text-align:left"><span class="chip">' + (r.msg_count || 0) + ' رسالة</span>' +
+        (r.new_count ? ' <span class="pill green">' + r.new_count + ' جديدة</span>' : '') + '</div>' +
+      '</div>';
+    }).join('') + '</div>';
+}
+
+/* ================== تعديل حساب ================== */
+function viewEdit(){
+  var a = st.edit || {}, f = st.editForm || {};
+  function opt(list, cur){ return list.map(function(v){
+    return '<option value="' + esc(v) + '"' + (v === cur ? ' selected' : '') + '>' + esc(v) + '</option>'; }).join(''); }
+  var cOpts = COUNTRIES.map(function(c){
+    return '<option value="' + c[0] + '"' + (c[0] === f.country ? ' selected' : '') + '>' + esc(c[1]) + '</option>'; }).join('');
+  return shell('تعديل: ' + (a.name || 'حساب'), 
+    '<div class="card" style="padding:14px">' +
+    '<div class="em" style="margin-bottom:8px">' + esc(a.email || '—') + '</div>' +
+    '<label class="f">الاسم</label><input class="input" data-f="name" value="' + esc(f.name) + '">' +
+    '<div class="grid2">' +
+      '<div><label class="f">السن</label><input class="input" data-f="age" inputmode="numeric" value="' + esc(f.age) + '"></div>' +
+      '<div><label class="f">الجنس</label><select data-f="gender">' +
+        '<option value="male"' + (f.gender==='male'?' selected':'') + '>راجل</option>' +
+        '<option value="female"' + (f.gender==='female'?' selected':'') + '>ست</option>' +
+        '<option value=""' + (!f.gender?' selected':'') + '>مش محدد</option></select></div>' +
+    '</div>' +
+    '<div class="grid2">' +
+      '<div><label class="f">البلد</label><select data-f="country">' + cOpts + '</select></div>' +
+      '<div><label class="f">المدينة</label><input class="input" data-f="city" value="' + esc(f.city) + '"></div>' +
+    '</div>' +
+    '<label class="f">النبذة</label><textarea data-f="bio">' + esc(f.bio) + '</textarea>' +
+    '<div class="grid2">' +
+      '<div><label class="f">الصلاة</label><select data-f="prayer"><option value="">—</option>' + opt(PRAYERS, f.prayer) + '</select></div>' +
+      '<div><label class="f">الحالة</label><select data-f="marital"><option value="">—</option>' + opt(MARITALS, f.marital) + '</select></div>' +
+    '</div>' +
+    '<label class="f">بيدور على</label><select data-f="looking"><option value="">—</option>' + opt(LOOKINGS, f.looking) + '</select>' +
+    '<div class="grid2">' +
+      '<div><label class="f">خط العرض</label><input class="input" data-f="lat" inputmode="decimal" value="' + esc(f.lat) + '"></div>' +
+      '<div><label class="f">خط الطول</label><input class="input" data-f="lng" inputmode="decimal" value="' + esc(f.lng) + '"></div>' +
+    '</div>' +
+    '<label class="f">الصور (رابط في كل سطر)</label><textarea data-f="photos" style="direction:ltr;text-align:left">' + esc(f.photos) + '</textarea>' +
+    '<div class="row" style="margin-top:14px"><div style="flex:1"><div class="nm">بريميوم</div></div>' +
+      '<div class="sw ' + (f.premium?'on':'') + '" data-a="fprem"><i></i></div></div>' +
+    '<div class="row" style="margin-top:10px"><div style="flex:1"><div class="nm">صور مقفولة</div></div>' +
+      '<div class="sw ' + (f.photo_privacy?'on':'') + '" data-a="fpriv"><i></i></div></div>' +
+    '<div class="row" style="margin-top:10px"><div style="flex:1"><div class="nm">إظهار المسافة</div></div>' +
+      '<div class="sw ' + (f.show_distance?'on':'') + '" data-a="fdist"><i></i></div></div>' +
+    '<div class="row" style="margin-top:10px"><div style="flex:1"><div class="nm">أدمن</div></div>' +
+      '<div class="sw ' + (f.is_admin?'on':'') + '" data-a="fadmin"><i></i></div></div>' +
+    '<div class="wrapbtns"><button class="btn" style="flex:1" data-a="save" ' + (st.busy?'disabled':'') + '>' + (st.busy?'بيحفظ…':'حفظ') + '</button></div>' +
+    '<p class="hint">الحفظ بيغيّر الحقول اللي عدّلتها بس. لو سيبت خانة فاضية بتتفضى.</p>' +
+    '</div>', { back: true });
+}
+
+/* ================== البلاغات ================== */
+function viewReports(){
+  var rows = st.reports.map(function(r){
+    return '<div class="card" data-a="report" data-id="' + esc(r.id) + '" style="cursor:pointer">' +
+      '<div class="row"><div class="av" style="color:#E9897B">!</div>' +
+      '<div style="flex:1;min-width:0">' +
+        '<div class="nm">' + esc(r.reporter_name || '—') + ' <span style="color:var(--dim);font-weight:400">بلّغ عن</span> ' + esc(r.reported_name || '—') + '</div>' +
+        '<div class="em">' + esc(r.reporter_email || '—') + ' → ' + esc(r.reported_email || '—') + '</div>' +
+        '<div style="margin-top:6px"><span class="pill gold">' + esc(r.reason || 'بدون سبب') + '</span> ' +
+          '<span class="chip">' + (r.messages_count || 0) + ' رسالة</span></div>' +
+      '</div>' +
+      '<div class="hint" style="text-align:center">' + esc(hhmm(r.created_at)) + '</div>' +
+      '</div></div>';
+  }).join('');
+  return shell('الإبلاغات (' + st.reports.length + ')',
+    segBar() + (st.busy && !st.reports.length ? '<div class="empty">بتحميل البلاغات…</div>' :
+      (rows ? '<div class="list">' + rows + '</div>' : '<div class="empty">مفيش بلاغات لسه.</div>')), {});
+}
+function viewReport(){
+  var r = st.report || {};
+  var msgs = (st.reportMsgs || []).map(function(m){
+    return '<div class="msg"><div class="who">' + esc(m.sender_name || '—') + ' · ' + esc(hhmm(m.sent_at)) + '</div>' + esc(m.body) + '</div>';
+  }).join('');
+  return shell('بلاغ: ' + (r.reporter_name || '') + ' عن ' + (r.reported_name || ''),
+    '<div class="card" style="padding:14px">' +
+      '<div class="hint">السبب</div><div class="nm" style="margin-bottom:8px">' + esc(r.reason || 'بدون سبب') + '</div>' +
+      '<div class="em">' + esc(r.reporter_email || '—') + ' → ' + esc(r.reported_email || '—') + '</div>' +
+      '<div class="hint" style="margin-top:6px">' + (r.messages_count || 0) + ' رسالة · ' + esc(hhmm(r.created_at)) + '</div>' +
+    '</div>' +
+    '<div class="hint" style="margin:14px 0 6px">نسخة المحادثة وقت البلاغ</div>' +
+    (msgs || '<div class="empty">مفيش رسايل محفوظة.</div>'), { back: true });
+}
+
+/* ================== تحميل البيانات ================== */
+function loadAccounts(){
+  st.busy = true; st.err = '';
+  return rpc('admin_accounts').then(function(rows){
+    st.accounts = rows || []; st.busy = false;
+  }).catch(function(e){ st.busy = false; st.err = arErr(e.message); });
+}
+function loadReports(){
+  st.busy = true; st.err = '';
+  return rpc('admin_reports').then(function(rows){
+    st.reports = rows || []; st.busy = false;
+  }).catch(function(e){ st.busy = false; st.err = arErr(e.message); });
+}
+function openReport(id){
+  st.busy = true; st.err = '';
+  var r = st.reports.filter(function(x){ return x.id === id; })[0] || null;
+  return rpc('admin_report_detail', { p_report: id }).then(function(rows){
+    st.reportMsgs = rows || []; st.report = r; st.view = 'report'; st.busy = false; render();
+  }).catch(function(e){ st.busy = false; st.err = arErr(e.message); render(); });
+}
+function doLogin(){
+  var em = (document.getElementById('em')||{}).value || '';
+  var pw = (document.getElementById('pw')||{}).value || '';
+  if(!em || !pw){ st.err = 'اكتب الإيميل والباسورد.'; render(); return; }
+  st.busy = true; st.err = ''; render();
+  login(em.trim(), pw).then(function(j){
+    S = { access_token: j.access_token, refresh_token: j.refresh_token,
+          email: (j.user && j.user.email) || em.trim() };
+    saveS();
+    return rpc('is_admin');
+  }).then(function(isAdm){
+    st.busy = false;
+    if(!isAdm){ clearS(); st.err = 'الحساب ده مش أدمن. شغّل ملف (٤) في Supabase وبعدين دخّل تاني.'; render(); return; }
+    st.view = 'accounts'; st.q = ''; st.g = 'female';
+    render();
+    return Promise.all([loadAccounts(), loadReports()]).then(function(){ render(); });
+  }).catch(function(e){
+    st.busy = false; st.err = arErr(e.message); clearS(); render();
+  });
+}
+
+/* ================== الأحداث ================== */
+document.addEventListener('click', function(e){
+  var t = e.target.closest('[data-a]');
+  if(!t) return;
+  var a = t.getAttribute('data-a'), d = t.dataset;
+  if(a === 'dologin'){ doLogin(); return; }
+  if(a === 'logout'){ clearS(); st.view = 'login'; st.err = ''; st.ok = ''; render(); return; }
+  if(a === 'back'){
+    st.err = ''; st.ok = '';
+    st.view = st.section === 'reports' ? 'reports' : 'accounts';
+    render(); return;
+  }
+  if(a === 'prem'){
+    var id = d.id, row = st.accounts.filter(function(x){ return x.id === id; })[0];
+    if(!row) return;
+    var on = !row.premium;
+    row.premium = on; render();
+    rpc('admin_set_premium', { p_user: id, p_on: on }).catch(function(er){
+      row.premium = !on; st.err = arErr(er.message); render();
+    });
+    return;
+  }
+  if(a === 'edit'){
+    var id2 = d.id;
+    st.busy = true; st.err = ''; render();
+    rpc('admin_profile', { p_user: id2 }).then(function(p){
+      st.busy = false; st.edit = p || {}; st.editForm = formFrom(p || {});
+      st.view = 'edit'; render();
+    }).catch(function(er){ st.busy = false; st.err = arErr(er.message); render(); });
+    return;
+  }
+  if(a === 'fprem' || a === 'fpriv' || a === 'fdist' || a === 'fadmin'){
+    var key = a === 'fprem' ? 'premium' : a === 'fpriv' ? 'photo_privacy' : a === 'fdist' ? 'show_distance' : 'is_admin';
+    st.editForm[key] = !st.editForm[key]; render(); return;
+  }
+  if(a === 'save'){
+    var patch = buildPatch();
+    st.busy = true; st.err = ''; st.ok = ''; render();
+    rpc('admin_update_account', { p_user: st.edit.id, p_patch: patch }).then(function(){
+      st.busy = false; st.ok = 'اتحفظ.';
+      return loadAccounts();
+    }).then(function(){
+      var fresh = st.accounts.filter(function(x){ return x.id === st.edit.id; })[0];
+      if(fresh) st.edit = fresh;
+      render();
+    }).catch(function(er){ st.busy = false; st.err = arErr(er.message); render(); });
+    return;
+  }
+  if(a === 'gfilter'){ st.g = d.v; st.q = ''; render(); return; }
+  if(a === 'section'){
+    st.section = d.v; st.err = ''; st.ok = '';
+    st.view = d.v === 'reports' ? 'reports' : 'accounts';
+    render();
+    if(d.v === 'reports') loadReports().then(render);
+    return;
+  }
+  if(a === 'report'){ openReport(d.id); return; }
+  if(a === 'act'){
+    var uid = d.id;
+    if(st.openAct === uid){ st.openAct = null; render(); return; }
+    st.openAct = uid;
+    if(!st.activity[uid]){
+      render();
+      rpc('admin_activity', { p_user: uid }).then(function(rows){
+        st.activity[uid] = rows || []; render();
+      }).catch(function(e){ st.activity[uid] = []; st.err = arErr(e.message); render(); });
+      return;
+    }
+    render(); return;
+  }
+});
+
+document.addEventListener('input', function(e){
+  var t = e.target;
+  if(t.hasAttribute && t.hasAttribute('data-q')){
+    st.q = t.value; st._qfocus = true;
+    var pos = t.selectionStart;
+    render();
+    var q2 = document.querySelector('[data-q]');
+    if(q2){ q2.focus(); try{ q2.setSelectionRange(pos,pos); }catch(e){} }
+    return;
+  }
+  if(t.dataset && t.dataset.f && st.editForm){ st.editForm[t.dataset.f] = t.value; return; }
+});
+document.addEventListener('change', function(e){
+  var t = e.target;
+  if(t.dataset && t.dataset.f && st.editForm){ st.editForm[t.dataset.f] = t.value; }
+});
+
+/* ================== بناء الفورم والحفظ ================== */
+function formFrom(p){
+  return {
+    name: p.name || '', age: p.age == null ? '' : String(p.age), gender: p.gender || '',
+    city: p.city || '', country: p.country || 'EG', bio: p.bio || '',
+    prayer: p.prayer || '', marital: p.marital || '', looking: p.looking || '',
+    lat: p.lat == null ? '' : String(p.lat), lng: p.lng == null ? '' : String(p.lng),
+    photos: (p.photos || []).join('\n'),
+    premium: !!p.premium, photo_privacy: !!p.photo_privacy,
+    show_distance: p.show_distance !== false, is_admin: !!p.is_admin
+  };
+}
+function buildPatch(){
+  var f = st.editForm, patch = {};
+  patch.name = f.name; patch.city = f.city; patch.bio = f.bio;
+  patch.country = f.country || 'EG';
+  patch.gender = f.gender || null;
+  patch.prayer = f.prayer || null; patch.marital = f.marital || null; patch.looking = f.looking || null;
+  patch.premium = !!f.premium; patch.photo_privacy = !!f.photo_privacy;
+  patch.show_distance = !!f.show_distance; patch.is_admin = !!f.is_admin;
+  if(String(f.age).trim() !== '' && !isNaN(+f.age)) patch.age = parseInt(f.age, 10);
+  if(String(f.lat).trim() !== '' && !isNaN(+f.lat)) patch.lat = +f.lat;
+  if(String(f.lng).trim() !== '' && !isNaN(+f.lng)) patch.lng = +f.lng;
+  var ph = String(f.photos || '').split('\n').map(function(x){ return x.trim(); }).filter(Boolean);
+  patch.photos = ph;
+  return patch;
+}
+
+/* ================== البداية ================== */
+(function boot(){
+  if(!S || !S.access_token){ st.view = 'login'; render(); return; }
+  st.view = 'accounts'; render();
+  rpc('is_admin').then(function(isAdm){
+    if(!isAdm){ clearS(); st.view = 'login'; st.err = 'الحساب ده مش أدمن. شغّل ملف (٤) وبعدين دخّل تاني.'; render(); return; }
+    return Promise.all([loadAccounts(), loadReports()]).then(render);
+  }).catch(function(e){
+    // لو الجلسة بايظة جرّب تجديدها مرة واحدة
+    if(e.status === 401){ return refresh().then(function(){ return loadAccounts(); }).then(render)
+      .catch(function(){ clearS(); st.view = 'login'; st.err = 'الجلسة انتهت، دخّل تاني.'; render(); }); }
+    st.err = arErr(e.message); render();
+  });
+})();
+</script>
+</body>
+</html>
