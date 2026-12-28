@@ -117,6 +117,12 @@ function arErr(m){
   if(s.indexOf('JWT') >= 0 || s.indexOf('invalid claim') >= 0) return 'الجلسة انتهت، سجّل دخول تاني.';
   if(s.indexOf('Invalid login') >= 0 || s.indexOf('invalid_grant') >= 0) return 'الإيميل أو الباسورد غلط.';
   if(s.indexOf('Failed to fetch') >= 0 || s.indexOf('NetworkError') >= 0) return 'مفيش نت، جرّب تاني.';
+  if(s.indexOf('support_missing') >= 0) return 'حساب سكينة لسه ماتعملش — شغّل ملف sakina-admin-message-1.sql في Supabase.';
+  if(s.indexOf('empty_body') >= 0) return 'اكتب نص الرسالة الأول.';
+  if(s.indexOf('too_long') >= 0) return 'الرسالة طويلة — الحد ٢٠٠٠ حرف.';
+  if(s.indexOf('not_participant') >= 0) return 'الحساب ده مش طرف في المحادثة دي.';
+  if(s.indexOf('sender_not_in_match') >= 0) return 'المرسل مش موجود في المحادثة دي.';
+  if(s.indexOf('no_match') >= 0) return 'اختار المحادثة اللي هتتبعت جواها.';
   if(s.indexOf('cannot_delete_self') >= 0) return 'مينفعش تحذف حسابك انت.';
   if(s.indexOf('not_found') >= 0) return 'الحساب مش موجود.';
   if(s.indexOf('does not exist') >= 0 || s.indexOf('Could not find the function') >= 0)
@@ -203,6 +209,7 @@ var st = {
   push: { title: '', text: '', to: 'all', pick: '', target: null, confirm: false, result: '', err: '' },
   stats: null, settings: null, settingsForm: null,
   subs: null, subsBusy: false, actConfirm: null, actMonths: 1, actPlan: null,
+  msgTo: null, msgMode: 'support', msgThreads: null, msgThread: null, msgText: '', msgBusy: false, msgOk: '',
   cancelConfirm: null, showDup: false,
   seedCount: null, seedConfirm: false, reportProfile: null,
   edit: null, editForm: null,
@@ -267,6 +274,7 @@ function viewAccounts(){
   var cnt = { female: 0, male: 0, none: 0 };
   st.accounts.forEach(function(a){ cnt[gOf(a)]++; });
   var list = st.accounts.filter(function(a){
+    if(a.support) return false;              /* حساب الدعم مش حساب حقيقي */
     if(st.g !== 'all' && gOf(a) !== st.g) return false;
     if(!q) return true;
     return ((a.name||'') + ' ' + (a.email||'') + ' ' + (a.phone||'') + ' ' + (a.city||'')).toLowerCase().indexOf(q) >= 0;
@@ -304,12 +312,14 @@ function viewAccounts(){
       '<div class="sw ' + (a.premium?'on':'') + '" data-a="prem" data-id="' + esc(a.id) + '"><i></i></div>' +
     '</div>' +
     '<div class="wrapbtns">' +
-      '<button class="btn ghost sm" style="flex:1" data-a="edit" data-id="' + esc(a.id) + '">تعديل الحساب</button>' +
-      '<button class="btn ghost sm" style="flex:0 0 30%" data-a="act" data-id="' + esc(a.id) + '">النشاط</button>' +
-      '<button class="btn ' + (a.suspended ? '' : 'ghost') + ' sm" style="flex:0 0 26%" data-a="asksusp" data-id="' + esc(a.id) + '">' +
+      '<button class="btn ghost sm" style="flex:1" data-a="edit" data-id="' + esc(a.id) + '">تعديل</button>' +
+      '<button class="btn ghost sm" style="flex:0 0 21%" data-a="act" data-id="' + esc(a.id) + '">النشاط</button>' +
+      '<button class="btn ghost sm" style="flex:0 0 21%" data-a="askmsg" data-id="' + esc(a.id) + '">رسالة</button>' +
+      '<button class="btn ' + (a.suspended ? '' : 'ghost') + ' sm" style="flex:0 0 21%" data-a="asksusp" data-id="' + esc(a.id) + '">' +
         (a.suspended ? 'تشغيل' : 'إيقاف') + '</button></div>' +
     (st.openAct === a.id ? actList(a.id) : '') +
     (st.suspConfirm === a.id ? suspModal(a) : '') +
+    (st.msgTo && st.msgTo.id === a.id ? msgModal() : '') +
     '</div>';
   }).join('');
   function gchip(v, label, n){
@@ -415,6 +425,84 @@ function suspModal(a){
       '<button class="btn ghost" style="flex:1" data-a="cancelsusp">إلغاء</button>' +
       '<button class="btn ' + (on ? 'danger' : '') + '" style="flex:1" data-a="dosusp" data-id="' + esc(a.id) + '" data-on="' + (on ? '1' : '0') + '" ' + (st.busy?'disabled':'') + '>' +
         (st.busy ? 'بيتنفذ…' : (on ? 'أوقف الحساب' : 'شغّل الحساب')) + '</button>' +
+    '</div><div style="height:6px"></div>' +
+    '</div></div>';
+}
+
+function whenAr(iso){
+  if(!iso) return '—';
+  var t = new Date(iso); if(isNaN(t.getTime())) return '—';
+  var diff = (Date.now() - t.getTime())/60000;
+  if(diff < 1) return 'دلوقتي';
+  if(diff < 60) return 'من ' + Math.floor(diff) + ' دقيقة';
+  if(diff < 1440) return 'من ' + Math.floor(diff/60) + ' ساعة';
+  if(diff < 43200) return 'من ' + Math.floor(diff/1440) + ' يوم';
+  return String(iso).slice(0,10);
+}
+
+function loadMsgThreads(uid){
+  st._msgThreadsFor = uid; st.msgThreads = null; render();
+  rpc('admin_user_threads', { p_user: uid }).then(function(rows){
+    if(st._msgThreadsFor !== uid) return;
+    st.msgThreads = rows || []; render();
+  }).catch(function(er){
+    if(st._msgThreadsFor !== uid) return;
+    st.msgThreads = []; st.err = arErr(er.message); render();
+  });
+}
+
+function msgModal(){
+  var a = st.msgTo, m = st.msgMode, thr = st.msgThreads;
+  var pick = null;
+  if(m === 'other' && thr && st.msgThread){
+    for(var i=0;i<thr.length;i++){ if(thr[i].match_id === st.msgThread) pick = thr[i]; }
+  }
+  var list = '';
+  if(m === 'other'){
+    if(thr === null){ list = '<div class="hint2">بنجيب المحادثات…</div>'; }
+    else if(!thr.length){ list = '<div class="hint2" style="line-height:1.9">الحساب ده مفيش معاه أي محادثة لسه. ' +
+      'مش بنبعت باسم حد من غير محادثة قايمة، عشان الرسالة متطلعش من العدم.</div>'; }
+    else {
+      list = '<div class="hint2" style="margin-bottom:6px">اختار المحادثة (الرسالة هتتحط جواها):</div>' +
+        thr.map(function(t){
+          var on = (st.msgThread === t.match_id);
+          return '<div class="card" style="padding:10px 12px;margin:7px 0;border:1px solid ' + (on ? '#7BD3AC' : 'rgba(255,255,255,.09)') + '" data-a="msgthread" data-id="' + esc(t.match_id) + '">' +
+            '<div class="nm">' + esc(t.other_name || 'بدون اسم') + '</div>' +
+            '<div class="em">آخر رسالة ' + esc(whenAr(t.last_at)) + '</div></div>';
+        }).join('');
+    }
+  }
+  var body = String(st.msgText || '').trim();
+  var canSend = body.length > 0 && (m === 'support' || pick) && !st.msgBusy;
+  return '<div class="modal" data-a="msgclose-bg"><div class="panel">' +
+    '<div class="grab"></div>' +
+    '<h3 style="color:#8FB7F5">رسالة للحساب</h3>' +
+    '<div class="card" style="padding:12px;margin:10px 0">' +
+      '<div class="nm">' + esc(a.name || 'بدون اسم') + '</div>' +
+      '<div class="em">' + esc(a.email || '—') + '</div>' +
+    '</div>' +
+    '<div class="hint2" style="margin-bottom:6px">الرسالة تظهر من مين؟</div>' +
+    '<div class="wrapbtns" style="margin-top:0">' +
+      '<button class="btn ' + (m === 'support' ? '' : 'ghost') + ' sm" style="flex:1" data-a="msgmode" data-v="support">سكينة (الدعم)</button>' +
+      '<button class="btn ' + (m === 'other' ? '' : 'ghost') + ' sm" style="flex:1" data-a="msgmode" data-v="other">الطرف التاني</button>' +
+    '</div>' +
+    '<div class="hint2" style="line-height:1.85;margin-top:8px">' + (m === 'support'
+      ? 'بتوصل في محادثة جديدة مع حساب «سكينة» الرسمي، ومعاها إشعار على موبايله. آمن ومفهوم إنه من التطبيق.'
+      : 'الرسالة بتتحط جوه محادثة قايمة، وبتبان للحساب إنها من الشخص التاني نفسه — مش من سكينة.') + '</div>' +
+    list +
+    '<div style="margin-top:10px"><div class="hint2" style="margin-bottom:6px">نص الرسالة</div>' +
+      '<textarea data-m="body" rows="4" style="width:100%;box-sizing:border-box;background:rgba(255,255,255,.05);color:#fff;border:1px solid rgba(255,255,255,.12);border-radius:12px;padding:11px;font-family:inherit;font-size:14px;resize:vertical" placeholder="اكتب هنا…">' + esc(st.msgText) + '</textarea></div>' +
+    (m === 'other' && pick
+      ? '<div class="card" style="padding:10px 12px;margin-top:10px;border:1px solid #E9897B;background:rgba(233,137,123,.08)">' +
+          '<div class="hint2" style="line-height:1.85;color:#F0B4A9">هتبعت باسم <b>' + esc(pick.other_name || 'الشخص التاني') + '</b> نفسه. ' +
+          'الحساب مش هيعرف إنها من الإدارة، وممكن يرد عليها. متستخدمهاش غير لو بتمثّله فعلاً.</div></div>'
+      : '') +
+    (st.msgOk ? '<div class="hint2" style="margin-top:10px;color:#7BD3AC;line-height:1.8">' + esc(st.msgOk) + '</div>' : '') +
+    (st.err ? '<div class="err" style="margin-top:10px">' + esc(st.err) + '</div>' : '') +
+    '<div class="wrapbtns">' +
+      '<button class="btn ghost" style="flex:1" data-a="msgclose">إغلاق</button>' +
+      '<button class="btn" style="flex:1" data-a="msgsend" ' + (canSend ? '' : 'disabled') + '>' +
+        (st.msgBusy ? 'بيبعت…' : 'ابعت') + '</button>' +
     '</div><div style="height:6px"></div>' +
     '</div></div>';
 }
@@ -843,10 +931,13 @@ function photosBlock(r){
 }
 
 /* ================== تحميل البيانات ================== */
+var SUPPORT_ID = '00000000-0000-4000-8000-000000000001';
 function loadAccounts(){
   st.busy = true; st.err = '';
   return rpc('admin_accounts').then(function(rows){
-    st.accounts = rows || []; st.busy = false;
+    /* حساب سكينة الرسمي مش حساب حقيقي — مش بنعرضه في القايمة */
+    st.accounts = (rows || []).filter(function(a){ return a && a.id !== SUPPORT_ID; });
+    st.busy = false;
   }).catch(function(e){ st.busy = false; st.err = arErr(e.message); });
 }
 function loadReports(){
@@ -1078,6 +1169,51 @@ document.addEventListener('click', function(e){
       .catch(function(er){ st.busy = false; st.err = arErr(er.message); render(); });
     return;
   }
+  if(a === 'askmsg'){
+    var found = null;
+    (st.accounts || []).forEach(function(x){ if(x.id === d.id) found = x; });
+    st.msgTo = { id: d.id, name: (found && found.name) || '', email: (found && found.email) || '' };
+    st.msgMode = 'support'; st.msgThread = null; st.msgText = ''; st.msgOk = ''; st.err = ''; st.msgBusy = false;
+    if(st.msgThreads === null || st._msgThreadsFor !== d.id){ loadMsgThreads(d.id); return; }
+    render(); return;
+  }
+  if(a === 'msgclose'){ st.msgTo = null; st.msgText = ''; st.msgOk = ''; st.err = ''; st.msgThreads = null; st._msgThreadsFor = null; render(); return; }
+  if(a === 'msgclose-bg'){ if(e.target.classList.contains('modal')){ st.msgTo = null; st.msgText = ''; st.msgOk = ''; st.err = ''; st.msgThreads = null; st._msgThreadsFor = null; render(); } return; }
+  if(a === 'msgmode'){
+    st.msgMode = d.v; st.msgOk = ''; st.err = '';
+    if(d.v === 'other' && st.msgTo && st.msgThreads === null){ loadMsgThreads(st.msgTo.id); return; }
+    render(); return;
+  }
+  if(a === 'msgthread'){ st.msgThread = d.id; st.msgOk = ''; st.err = ''; render(); return; }
+  if(a === 'msgsend'){
+    if(!st.msgTo || st.msgBusy) return;
+    var mtxt = String(st.msgText || '').trim();
+    if(!mtxt){ st.err = 'اكتب نص الرسالة الأول.'; render(); return; }
+    var pickT = null;
+    if(st.msgMode === 'other'){
+      (st.msgThreads || []).forEach(function(t){ if(t.match_id === st.msgThread) pickT = t; });
+      if(!pickT){ st.err = 'اختار المحادثة اللي هتتبعت جواها.'; render(); return; }
+    }
+    var args = { p_to: st.msgTo.id, p_body: mtxt };
+    if(pickT){ args.p_as = pickT.other_id; args.p_match = pickT.match_id; }
+    st.msgBusy = true; st.err = ''; st.msgOk = ''; render();
+    rpc('admin_send_message', args).then(function(res){
+      st.msgText = '';
+      var title = pickT ? ((pickT.other_name || 'حد') + ' بعتلك رسالة') : 'رسالة من سكينة';
+      return apiFn('admin-notify', { to: st.msgTo.id, title: title, text: mtxt }).then(function(pr){
+        var n = (pr && pr.sent) || 0;
+        st.msgBusy = false;
+        st.msgOk = 'الرسالة اتحطت في المحادثة' + (n ? ' والإشعار وصل على ' + n + ' جهاز.' : '، بس مفيش جهاز مسجّل للإشعارات — هيشوفها لما يفتح التطبيق.');
+        if(!pickT){ st.msgThreads = null; st._msgThreadsFor = null; }
+        render();
+      }).catch(function(er){
+        st.msgBusy = false;
+        st.msgOk = 'الرسالة اتحطت في المحادثة، لكن الإشعار مبعوتش: ' + pushErr(er.message);
+        render();
+      });
+    }).catch(function(er){ st.msgBusy = false; st.err = arErr(er.message); render(); });
+    return;
+  }
   if(a === 'askdel'){ st.delConfirm = true; st.err=''; st.ok=''; render(); return; }
   if(a === 'canceldel'){ st.delConfirm = false; render(); return; }
   if(a === 'canceldel-bg'){ if(e.target.classList.contains('modal')){ st.delConfirm = false; render(); } return; }
@@ -1115,6 +1251,12 @@ document.addEventListener('input', function(e){
     render();
     var q2 = document.querySelector('[data-q]');
     if(q2){ q2.focus(); try{ q2.setSelectionRange(pos,pos); }catch(e){} }
+    return;
+  }
+  if(t.dataset && t.dataset.m === 'body' && st.msgTo){
+    st.msgText = t.value; st.msgOk = '';
+    var sb = document.querySelector('[data-a="msgsend"]');
+    if(sb){ sb.disabled = !t.value.trim() || (st.msgMode === 'other' && !st.msgThread) || st.msgBusy; }
     return;
   }
   if(t.dataset && t.dataset.f && st.editForm){ st.editForm[t.dataset.f] = t.value; return; }
