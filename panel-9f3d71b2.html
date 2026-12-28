@@ -400,6 +400,33 @@ function viewCards(){
 }
 
 /* ================== الحسابات ================== */
+function regDate(iso){
+  if(!iso) return '';
+  try{
+    var d = new Date(iso);
+    return d.toLocaleDateString('ar-EG', { day:'2-digit', month:'2-digit', year:'numeric' });
+  }catch(e){ return ''; }
+}
+function regDays(iso){
+  if(!iso) return null;
+  var t = new Date(iso).getTime();
+  if(isNaN(t)) return null;
+  return Math.floor((Date.now() - t) / 86400000);
+}
+function arNum(n){
+  try{ return Number(n).toLocaleString('ar-EG', { useGrouping:false }); }catch(e){ return String(n); }
+}
+function regAgo(iso){
+  var d = regDays(iso);
+  if(d == null) return '';
+  if(d <= 0) return 'النهاردة';
+  if(d === 1) return 'من يوم';
+  if(d === 2) return 'من يومين';
+  if(d <= 10) return 'من ' + arNum(d) + ' أيام';
+  return 'من ' + arNum(d) + ' يوم';
+}
+function isNewAcc(a){ var d = regDays(a.created_at); return d != null && d < 7; }
+
 function gOf(a){ return (a.gender === 'female' || a.gender === 'male') ? a.gender : 'none'; }
 function viewAccounts(){
   var q = st.q.trim().toLowerCase();
@@ -411,7 +438,11 @@ function viewAccounts(){
     if(!q) return true;
     return ((a.name||'') + ' ' + (a.email||'') + ' ' + (a.phone||'') + ' ' + (a.city||'')).toLowerCase().indexOf(q) >= 0;
   });
-  if(st.wsort === 'most'){
+  if(st.wsort === 'newest'){
+    list = list.slice().sort(function(x, y){
+      return new Date(y.created_at || 0).getTime() - new Date(x.created_at || 0).getTime();
+    });
+  } else if(st.wsort === 'most'){
     list = list.slice().sort(function(x, y){ return (y.waiting_count||0) - (x.waiting_count||0); });
   } else if(st.wsort === 'oldest'){
     list = list.slice().sort(function(x, y){
@@ -427,6 +458,7 @@ function viewAccounts(){
         '<div class="nm">' + esc(a.name || 'بدون اسم') +
           (a.premium ? ' <span class="pill gold">بريميوم</span>' : '') +
           (a.is_admin ? ' <span class="pill green">أدمن</span>' : '') +
+          (isNewAcc(a) ? ' <span class="pill" style="background:rgba(123,211,172,.16);color:#7BD3AC">جديد</span>' : '') +
           (a.suspended ? ' <span class="pill" style="background:rgba(233,137,123,.16);color:#E9897B">موقوف</span>' : '') + '</div>' +
         '<div class="em">' + esc(a.email || '—') + (a.phone ? ' · ' + esc(a.phone) : '') + '</div>' +
         (a.last_from ? '<div class="hint" style="margin:5px 0 0;color:#B9BEC9">' +
@@ -438,6 +470,9 @@ function viewAccounts(){
           '<span class="chip">' + esc(countryName(a.country)) + '</span>' +
           '<span class="chip">' + esc(a.city || '—') + '</span>' +
           '<span class="chip">' + (a.messages_count||0) + ' رسالة</span>' +
+          '<span class="chip" style="background:rgba(143,183,245,.13);color:#8FB7F5">اتسجل ' +
+            esc(regDate(a.created_at) || '—') +
+            (regAgo(a.created_at) ? ' · ' + regAgo(a.created_at) : '') + '</span>' +
           (a.waiting_count ? '<span class="chip" style="background:rgba(233,188,119,.14);color:#E9BC77">⏳ ' + a.waiting_count +
             ' مستني رد · أقدمها ' + esc(ago(a.waiting_oldest_at)) + '</span>' : '') + '</div>' +
       '</div>' +
@@ -465,11 +500,34 @@ function viewAccounts(){
     return '<button class="btn ' + (st.wsort === v ? '' : 'ghost') + ' sm" data-a="wsort" data-v="' + v + '" ' +
       'style="flex:1;font-size:12.5px;padding:8px 4px">' + label + '</button>';
   }
+  var newest = st.accounts.slice().sort(function(x, y){
+    return new Date(y.created_at || 0).getTime() - new Date(x.created_at || 0).getTime();
+  });
+  var weekNew = newest.filter(isNewAcc).length;
+  var newBox = (!q)
+    ? '<div class="card" style="margin-bottom:12px">' +
+        '<div class="row" style="align-items:baseline"><div class="nm" style="flex:1">آخر الحسابات اللي سجلت</div>' +
+          '<div class="hint" style="margin:0">' + arNum(weekNew) + ' حساب جديد آخر ٧ أيام</div></div>' +
+        newest.slice(0, 6).map(function(a){
+          return '<div class="row" style="padding:8px 0;border-top:1px solid rgba(255,255,255,.06)">' +
+            '<div style="flex:1;min-width:0">' +
+              '<div class="nm" style="font-size:14px">' + esc(a.name || 'بدون اسم') +
+                (isNewAcc(a) ? ' <span class="pill" style="background:rgba(123,211,172,.16);color:#7BD3AC;font-size:10px">جديد</span>' : '') + '</div>' +
+              '<div class="em" dir="ltr" style="text-align:right">' + esc(a.email || '—') + '</div>' +
+            '</div>' +
+            '<div style="text-align:left;flex:0 0 auto">' +
+              '<div style="font-size:12px;font-weight:800;color:#8FB7F5">' + esc(regDate(a.created_at) || '—') + '</div>' +
+              '<div class="hint" style="margin:2px 0 0">' + esc(regAgo(a.created_at)) + '</div>' +
+            '</div></div>';
+        }).join('') +
+      '</div>'
+    : '';
   var waitBar = '<div style="display:flex;gap:6px;margin:0 0 10px">' +
-      wchip('default', 'الافتراضي') + wchip('most', 'أكتر معلّقة') + wchip('oldest', 'أطول انتظار') + '</div>';
+      wchip('default', 'الافتراضي') + wchip('newest', 'الأحدث تسجيلاً') + wchip('most', 'أكتر معلّقة') + wchip('oldest', 'أطول انتظار') + '</div>';
   return shell('الحسابات (' + list.length + ')',
     segBar() + chips + waitBar +
     '<div class="search"><input class="input" data-q placeholder="دوّر بالاسم أو الإيميل أو الموبايل…" value="' + esc(st.q) + '"></div>' +
+    newBox +
     (st.busy && !st.accounts.length ? '<div class="empty">بتحميل الحسابات…</div>' :
      (list.length ? '<div class="list">' + rows + '</div>' : '<div class="empty">مفيش نتايج.</div>')),
     {});

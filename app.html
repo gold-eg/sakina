@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- سكينة v32 — إشعارات + إيقاف حساب + إعدادات + ١٨ سنة + حذف الحساب + سياسة الخصوصية -->
+<!-- سكينة v33 — إشعارات + إيقاف حساب + إعدادات + ١٨ سنة + حذف الحساب + سياسة الخصوصية -->
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8">
@@ -501,6 +501,10 @@ function strike(v){
 //    شكله زي sakina@instapay. مفيش رقم موبايل بيظهر في التطبيق خالص.
 const PAY_IPA = 'sabryabdelsameea@instapay';
 
+/* الاهتمامات — بتختار منها في التسجيل، وبتظهر في النبذة والبروفايل */
+const INTERESTS = ['مزيكا','أفلام ومسلسلات','سفر','رياضة','قراية','طبخ','قهوة','بحر',
+  'خروجات','جيم','رسم','تصوير','ألعاب','حيوانات','تطوع','شغل وبيزنس'];
+
 /* حساب الدعم الرسمي «سكينة» — ثابت في قاعدة البيانات، ومش بيتحسب ماتش رومانسي. */
 const SUPPORT_ID = '00000000-0000-4000-8000-000000000001';
 const SUPPORT_NAME = 'سكينة';
@@ -877,6 +881,7 @@ function rowToPerson(r){
   return {
     id: r.id, name: r.name, age: r.age, city: r.city, bio: r.bio,
     prayer: r.prayer, marital: r.marital, looking: r.looking,
+    interests: Array.isArray(r.interests) ? r.interests : [],
     country: r.country || 'EG', lat: r.lat, lng: r.lng,
     photos: r.photos || [], privatePhotos: !!r.photo_privacy, premium: !!r.premium,
     showDistance: r.show_distance !== false, gender: r.gender,
@@ -889,10 +894,12 @@ function meToState(r){
   return {
     name: r.name || '', age: r.age || '', city: r.city || 'الإسكندرية', bio: r.bio || '',
     photos: r.photos || [], prayer: r.prayer || 'محافظ على الصلوات',
+    interests: Array.isArray(r.interests) ? r.interests.slice(0, 12) : [],
     country: r.country || 'EG', lat: r.lat, lng: r.lng,
     marital: r.marital || (r.gender === 'female' ? 'عزباء' : 'أعزب'),
     looking: r.looking || 'جواز', gender: r.gender || 'male',
-    privatePhotos: !!r.photo_privacy, showDistance: r.show_distance !== false, premium: !!r.premium
+    privatePhotos: !!r.photo_privacy, showDistance: r.show_distance !== false, premium: !!r.premium,
+    adult: !!(r.adult_confirmed_at || r.adult)
   };
 }
 function arErr(msg){
@@ -912,7 +919,7 @@ function arErr(msg){
 /* ============ state ============ */
 const DEF = () => ({
   onboarded: false,
-  me: { name:'', age:'', city:'الإسكندرية', country:'EG', bio:'', photos:[], prayer:'محافظ على الصلوات', marital:'أعزب', looking:'جواز', gender:'male', privatePhotos:true, showDistance:true, premium:false, adult:false },
+  me: { name:'', age:'', city:'الإسكندرية', country:'EG', bio:'', photos:[], interests:[], prayer:'محافظ على الصلوات', marital:'أعزب', looking:'جواز', gender:'male', privatePhotos:true, showDistance:true, premium:false, adult:false },
   liked: [], passed: [], passAt: {}, matched: [], chats: {}, people: {}, geo:null, likesRaw: [],
   blocks: [], blockedBy: [], reported: [], likesMe: [], sub: null, req: null,
   filters: { minAge:20, maxAge:35, country:'الكل', prayer:'الكل' }
@@ -1145,9 +1152,18 @@ async function saveMe(){
     looking: me.looking || null,
     photos: (me.photos || []).filter(p => p && !/^(data:|blob:)/.test(p)),
     photo_privacy: !!me.privatePhotos,
-    show_distance: me.showDistance !== false
+    show_distance: me.showDistance !== false,
+    interests: (me.interests || []).slice(0, 12)
   };
-  await restUpsert('profiles', row, 'id');
+  try {
+    await restUpsert('profiles', row, 'id');
+  } catch(e){
+    /* لو ملف الـSQL بتاع الاهتمامات لسه ما اشتغلش، منقفش التسجيل: بنحفظ من غيرها */
+    if(String(e && e.message || '').indexOf('interests') >= 0){
+      delete row.interests;
+      await restUpsert('profiles', row, 'id');
+    } else { throw e; }
+  }
   db.meRow = row;
   if(me.adult){
     restPatch('profiles', 'id=eq.' + SB.session.user.id,
@@ -1568,6 +1584,7 @@ async function finishCreate(){
     if(!age || age < 18 || age > 90){ toast('السن لازم ١٨ أو أكتر'); ui.step = 0; render(); return; }
     if(!me.gender){ toast('اختار راجل ولا ست'); ui.step = 0; render(); return; }
     if(!me.adult){ toast('لازم تأكد إنك ١٨ سنة أو أكتر'); ui.step = 0; render(); return; }
+    if(!(me.interests || []).length){ toast('اختار اهتمام واحد على الأقل'); ui.step = 2; render(); return; }
     ui.busy = true; render();
     try {
       await saveMe();
@@ -1710,6 +1727,28 @@ function chipsRow(list, key, cur){
   ).join('') + '</div>';
 }
 
+/* كل البيانات إجبارية قبل ما تعدّي الخطوة */
+function createMissing(){
+  const me = state.me, step = ui.step;
+  if(step === 0){
+    if(!String(me.name || '').trim()) return 'اكتب اسمك الأول';
+    if(String(me.name).trim().length < 2) return 'الاسم قصير أوي';
+    const a = parseInt(me.age, 10);
+    if(!a || isNaN(a)) return 'اكتب سنك — السن مطلوب';
+    if(a < 18) return 'سكينة لـ ١٨ سنة وطالع';
+    if(a > 90) return 'راجع السن تاني';
+    if(!me.city) return 'اختار مدينتك';
+    if(!me.country) return 'اختار بلدك';
+    if(!me.gender) return 'اختار: أنت راجل ولا ست؟';
+    if(!me.marital) return 'اختار حالتك الاجتماعية';
+    if(!me.adult) return 'لازم تأكد إنك ١٨ سنة أو أكتر';
+  }
+  if(step === 2){
+    if(!(state.me.interests || []).length) return 'اختار اهتمام واحد على الأقل';
+  }
+  return null;
+}
+
 function vCreate(){
   const me = state.me, step = ui.step;
   const titles = ['إنت مين؟', 'صورك', 'عن نفسك', 'الخصوصية'];
@@ -1747,7 +1786,13 @@ function vCreate(){
       '<textarea class="input" data-f="bio" maxlength="160" placeholder="اشتغل إيه، بتحب إيه، وبتدور على إيه…">' + esc(me.bio) + '</textarea></div>' +
       '<div class="field"><div class="label">الصلاة</div>' + chipsRow(S.prayers, 'prayer', me.prayer) + '</div>' +
 
-      '<div class="field"><div class="label">بتدور على</div>' + chipsRow(S.lookings, 'looking', me.looking) + '</div>';
+      '<div class="field"><div class="label">بتدور على</div>' + chipsRow(S.lookings, 'looking', me.looking) + '</div>' +
+      '<div class="field"><div class="label">اهتماماتك <span class="hint">' + (me.interests || []).length + '/6</span></div>' +
+      '<div class="hint" style="margin:-2px 0 8px;line-height:1.8">اختار اللي يوصفك — بتظهر في نبذتك وبروفايلك. ٣ على الأقل أحسن.</div>' +
+      '<div class="chips">' + INTERESTS.map(function(v){
+        return '<button class="chip ' + ((me.interests || []).indexOf(v) >= 0 ? 'on' : '') + '" data-a="ichip" data-v="' + esc(v) + '">' + v + '</button>';
+      }).join('') + '</div>' +
+      '</div>';
   } else {
     body = '<div class="h-title">آخر حاجة</div><div class="h-sub">إنت اللي تتحكم في اللي الناس تشوفه.</div>' +
       '<div class="switchrow"><span class="ic" style="width:34px;height:34px;border-radius:10px;display:grid;place-items:center;background:rgba(233,188,119,.12);color:#E9BC77">' + I.lock + '</span>' +
@@ -1785,6 +1830,7 @@ function tabs(active){
 function tagsHTML(p){
   const single = ['عزباء','أعزب',''].indexOf(p.marital || '') >= 0;
   return '<div class="tags"><span class="tag g">' + I.moon.replace('class="icon"','class="icon" style="width:12px;height:12px"') + esc(p.prayer) + '</span>' +
+    (p.interests || []).slice(0, 2).map(function(v){ return '<span class="tag">' + esc(v) + '</span>'; }).join('') +
     (p.country ? '<span class="tag">' + esc(countryName(p.country)) + '</span>' : '') +
     '<span class="tag">' + esc(p.looking) + '</span>' +
     (!single ? '<span class="tag">' + esc(p.marital) + '</span>' : '') + '</div>';
@@ -1869,6 +1915,10 @@ function vProfileSheet(p){
       '<h2><span>' + esc(p.name) + '</span>' + (p.age ? '<span class="age">' + p.age + '</span>' : '') + (p.verified ? '<span class="v" style="width:17px;height:17px;color:#E9BC77;align-self:center">' + I.check + '</span>' : '') + '</h2>' +
       '<div class="sub">' + I.pin.replace('class="icon"','class="icon" style="width:13px;height:13px"') + metaLine(p) + (p.online ? ' · <span style="color:#7BD3AC">متصلة الآن</span>' : '') + '</div>' +
       (p.bio ? '<div class="sec"><div class="st">عنها</div><div class="tx">' + esc(p.bio) + '</div></div>' : '') +
+      ((p.interests || []).length
+        ? '<div class="sec"><div class="st">بيهتم بـ</div><div class="tags" style="flex-wrap:wrap">' +
+            p.interests.map(function(v){ return '<span class="tag">' + esc(v) + '</span>'; }).join('') + '</div></div>'
+        : '') +
       (locked ? '<div class="locknote"><span class="ic">' + I.lock + '</span><span class="t">صور ' + esc(p.name) + ' مقفولة لحد الماتش. لما تعملوا ماتش، الصور بتتفتح لوحدها.</span></div>' : '') +
       '<div class="sec"><div class="st">التفاصيل</div><div class="attrs">' +
         '<div class="attr"><span class="ic">' + I.moon + '</span><div><div class="k">الصلاة</div><div class="v">' + esc(p.prayer || '—') + '</div></div></div>' +
@@ -2370,7 +2420,11 @@ function vMe(){
     '<div class="list me">' +
       '<div class="avwrap"><div class="av"><img src="' + img((me.photos && me.photos[0]) || 'me') + '"></div>' +
         '<div class="nm">' + esc(me.name || 'بدون اسم') + '</div>' +
-        '<div class="ct">' + (me.age ? esc(me.age) + ' سنة · ' : '') + esc(me.city) + ' · ' + esc(me.prayer) + ' · ' + esc(me.looking) + '</div></div>' +
+        '<div class="ct">' + (me.age ? esc(me.age) + ' سنة · ' : '') + esc(me.city) + ' · ' + esc(me.prayer) + ' · ' + esc(me.looking) + '</div>' +
+        ((me.interests || []).length
+          ? '<div class="tags" style="justify-content:center;flex-wrap:wrap;margin-top:8px">' +
+              me.interests.map(function(v){ return '<span class="tag">' + esc(v) + '</span>'; }).join('') + '</div>'
+          : '') + '</div>' +
       '<div class="stats"><div class="stat"><div class="n">' + state.liked.length + '</div><div class="l">إعجابات بعتتها</div></div>' +
         '<div class="stat"><div class="n">' + state.matched.length + '</div><div class="l">ماتشز</div></div>' +
         '<div class="stat"><div class="n">' + (me.bio ? me.bio.length : 0) + '</div><div class="l">حرف في نبذتك</div></div></div>' +
@@ -2502,15 +2556,27 @@ document.addEventListener('click', function(e){
     case 'closedel-bg': if(e.target.classList.contains('modal')){ ui.delAccount = false; render(); } break;
     case 'dodeleteacc': doDeleteAccount(); break;
     case 'refresh': syncAll({ force: true, people: true }).then(() => toast('اتحدّث')); break;
-    case 'cnext':
+    case 'cnext': {
       if(ui.busy) break;
+      const miss = createMissing();
+      if(miss){ toast(miss); break; }
       if(ui.step < 3){ ui.step++; render(); }
       else finishCreate();
       break;
+    }
     case 'cback':
       if(ui.step > 0){ ui.step--; render(); }
       else { if(REAL){ ui.view = 'auth'; } else { ui.view = 'onb'; ui.onb = 2; } render(); }
       break;
+    case 'ichip': {
+      const v = d.v, arr = (state.me.interests || []).slice();
+      const i = arr.indexOf(v);
+      if(i >= 0) arr.splice(i, 1);
+      else if(arr.length >= 6){ toast('٦ اهتمامات كفاية — شيل واحد قبل ما تزود'); break; }
+      else arr.push(v);
+      state.me.interests = arr;
+      save(); render(); break;
+    }
     case 'chip': {
       if(d.k === 'gender'){
         state.me.gender = d.v === 'ست' ? 'female' : 'male';
