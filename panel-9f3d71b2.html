@@ -118,6 +118,8 @@ function arErr(m){
   if(s.indexOf('Invalid login') >= 0 || s.indexOf('invalid_grant') >= 0) return 'الإيميل أو الباسورد غلط.';
   if(s.indexOf('Failed to fetch') >= 0 || s.indexOf('NetworkError') >= 0) return 'مفيش نت، جرّب تاني.';
   if(s.indexOf('deck') >= 0 && s.indexOf('does not exist') >= 0) return 'دوال الكروت لسه مش متتعملة — شغّل ملف sakina-admin-cards-1.sql في Supabase.';
+  if(s.indexOf('admin_passes_overview') >= 0 || s.indexOf('admin_passes_summary') >= 0)
+    return 'قايمة اللي رفضوا لسه مش متتعملة — شغّل ملف sakina-admin-passes-1.sql في Supabase.';
   if(s.indexOf('Could not find the function public.admin_cards_overview') >= 0) return 'دوال الكروت لسه مش متتعملة — شغّل ملف sakina-admin-cards-1.sql في Supabase.';
   if(s.indexOf('support_missing') >= 0) return 'حساب سكينة لسه ماتعملش — شغّل ملف sakina-admin-message-1.sql في Supabase.';
   if(s.indexOf('empty_body') >= 0) return 'اكتب نص الرسالة الأول.';
@@ -212,6 +214,7 @@ var st = {
   stats: null, settings: null, settingsForm: null,
   subs: null, subsBusy: false, actConfirm: null, actMonths: 1, actPlan: null,
   cards: null, cardsBusy: false, cardUser: null, cardData: null, cardBusy: false, retAllConfirm: null,
+  rejects: null, rejectsBusy: false, rejAll: false, rejRestore: null,
   msgTo: null, msgMode: 'support', msgThreads: null, msgThread: null, msgText: '', msgBusy: false, msgOk: '',
   cancelConfirm: null, showDup: false,
   seedCount: null, seedConfirm: false, reportProfile: null,
@@ -226,6 +229,7 @@ function render(){ app.innerHTML = st.view === 'login' ? viewLogin()
   : st.view === 'stats' ? viewStats()
   : st.view === 'settings' ? viewSettings()
   : st.view === 'cards' ? viewCards()
+  : st.view === 'rejects' ? viewRejects()
   : st.view === 'subs' ? viewSubs()
   : st.view === 'reports' ? viewReports()
   : st.view === 'report' ? viewReport()
@@ -245,6 +249,7 @@ function segBar(){
   return '<div style="display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px">' +
     b('accounts', 'الحسابات', st.accounts.length || null) +
     b('cards', 'الكروت', null) +
+    b('rejects', 'الرفض', ((st.rejects || []).filter(function(r){ return (r.active_passes||0) > 0; }).length) || null) +
     b('reports', 'الإبلاغات', st.reports.length || null) +
     b('subs', 'طلبات', newSubs || null) +
     b('push', 'إشعار', null) +
@@ -397,6 +402,82 @@ function viewCards(){
     '<div class="search"><input class="input" data-q placeholder="دوّر بالاسم أو الإيميل…" value="' + esc(st.q) + '"></div>' +
     (st.cardsBusy && !all.length ? '<div class="empty">بتحميل…</div>' : '') +
     (rows || '<div class="empty">مفيش حسابات مطابقة.</div>'));
+}
+
+/* ================== اللي رفضوا ================== */
+function loadRejects(){
+  st.rejectsBusy = true; st.err = '';
+  return rpc('admin_passes_overview').then(function(rows){
+    st.rejects = rows || []; st.rejectsBusy = false;
+  }).catch(function(e){ st.rejects = []; st.rejectsBusy = false; st.err = arErr(e.message); });
+}
+function refreshRejects(){
+  var uid = st.cardUser;
+  return loadRejects().then(function(){
+    if(!uid){ render(); return; }
+    return rpc('admin_user_cards', { p_user: uid }).then(function(d){ st.cardData = d || null; });
+  }).then(render).catch(function(){ render(); });
+}
+function viewRejects(){
+  var q = st.q.trim().toLowerCase();
+  var all = st.rejects || [];
+  var active = all.filter(function(r){ return (r.active_passes||0) > 0; });
+  var src = st.rejAll ? all : active;
+  var list = src.filter(function(r){
+    if(!q) return true;
+    var gAr = r.gender === 'female' ? 'بنت' : r.gender === 'male' ? 'ولد' : '';
+    return ((r.name||'') + ' ' + (r.email||'') + ' ' + gAr).toLowerCase().indexOf(q) >= 0;
+  });
+  var rows = list.map(function(r){
+    var uid = r.user_id;
+    var gAr = r.gender === 'female' ? 'بنت' : r.gender === 'male' ? 'ولد' : '—';
+    var n = r.active_passes || 0;
+    var old = (r.total_passes || 0) - n;
+    return '<div class="card">' +
+      '<div class="row">' +
+        '<div class="av">' + esc((r.name || '?').slice(0,1)) + '</div>' +
+        '<div style="flex:1;min-width:0">' +
+          '<div class="nm">' + esc(r.name || 'بدون اسم') +
+            ' <span class="pill">' + esc(gAr) + '</span></div>' +
+          '<div class="em">' + esc(r.email || '—') + '</div>' +
+          '<div style="margin-top:6px">' +
+            '<span class="chip" style="background:rgba(233,137,123,.14);color:#E9897B">' + n + ' كارت مرفوض</span>' +
+            (old > 0 ? '<span class="chip">' + old + ' قديم رجع لوحده</span>' : '') +
+            '<span class="chip">آخر رفض ' + esc(ago(r.last_pass_at)) + '</span>' +
+            (r.cards_left != null ? '<span class="chip">فاضل ' + r.cards_left + ' كارت</span>' : '') +
+          '</div>' +
+        '</div>' +
+      '</div>' +
+      '<div class="wrapbtns">' +
+        '<button class="btn ghost sm" style="flex:1" data-a="askcarduser" data-id="' + esc(uid) + '">' +
+          (st.cardUser === uid ? 'اقفل' : 'التفاصيل') + '</button>' +
+        '<button class="btn sm" style="flex:1" data-a="askrestoreuser" data-id="' + esc(uid) + '">رجّع له الكروت</button>' +
+      '</div>' +
+      (st.rejRestore === uid
+        ? '<div class="card" style="margin-top:10px;border:1px solid #E9897B;background:rgba(233,137,123,.08)">' +
+            '<div class="hint" style="line-height:1.9;color:#F0B4A9">هترجّع <b>' + (r.total_passes||0) + ' كارت</b> لـ ' +
+              esc(r.name || r.email || 'الحساب') + ' — هيظهروا له تاني في التصفح على طول.</div>' +
+            '<div class="wrapbtns"><button class="btn ghost sm" style="flex:1" data-a="cancelrestoreuser">إلغاء</button>' +
+            '<button class="btn sm" style="flex:1" data-a="dorestoreuser" data-id="' + esc(uid) + '">أيوه، رجّعهم</button></div></div>'
+        : '') +
+      (st.cardUser === uid ? cardDetail() : '') +
+      '</div>';
+  }).join('');
+  var sum = active.reduce(function(t, r){ return t + (r.active_passes||0); }, 0);
+  return shell('اللي رفضوا (' + list.length + ')',
+    segBar() +
+    '<div class="hint" style="margin:0 0 10px;line-height:1.9">' +
+      'كل حساب دوس «تخطي» على كارت بيظهر هنا بإيميله. الكارت المرفوض بيرجع لوحده بعد ٣ أيام، ' +
+      'وزرار «رجّع له الكروت» بيرجّعه على طول.' +
+      (sum ? '<br><b style="color:#E9897B">' + sum + ' كارت مرفوض لسه مأثر في التصفح دلوقتي.</b>' : '') + '</div>' +
+    '<div class="wrapbtns" style="margin:0 0 10px">' +
+      '<button class="btn ' + (st.rejAll ? 'ghost' : '') + ' sm" style="flex:1" data-a="rejall">' +
+        (st.rejAll ? 'وريني اللي لسه مأثر بس' : 'وريني كل اللي رفضوا قبل كده') + '</button>' +
+      '<button class="btn ghost sm" style="flex:0 0 90px" data-a="section" data-v="rejects">تحديث</button>' +
+    '</div>' +
+    '<div class="search"><input class="input" data-q placeholder="دوّر بالاسم أو الإيميل…" value="' + esc(st.q) + '"></div>' +
+    (st.rejectsBusy && !all.length ? '<div class="empty">بتحميل…</div>' : '') +
+    (rows || '<div class="empty">' + (st.rejAll ? 'محدش رفض كروت لسه.' : 'مفيش حد عنده كروت مرفوضة دلوقتي.') + '</div>'));
 }
 
 /* ================== الحسابات ================== */
@@ -1100,13 +1181,37 @@ function viewReport(){
     (msgs || '<div class="empty">مفيش رسايل محفوظة.</div>'), { back: true });
 }
 
+/* صور البروفايل بقت مسارات في بكت خاص: بنوقّعها قبل العرض */
+function signPhoto(v){
+  v = String(v || '');
+  if(!v) return Promise.resolve('');
+  if(/^(https?:|data:|blob:)/.test(v)) return Promise.resolve(v);
+  return api('/storage/v1/object/sign/photos/' + v, { method: 'POST', body: { expiresIn: 3600 } })
+    .then(function(res){
+      var su = res && (res.signedURL || res.signedUrl);
+      return su ? (CFG.URL + '/storage/v1' + su) : '';
+    })
+    .catch(function(){ return ''; });
+}
+function withSignedPhotos(pr){
+  if(!pr) return Promise.resolve(pr);
+  var list = (pr.photos || []);
+  if(!list.length) return Promise.resolve(pr);
+  return Promise.all(list.map(signPhoto)).then(function(urls){
+    var c = {}; for(var k in pr) c[k] = pr[k];
+    c.photos = urls.filter(function(x){ return !!x; });
+    c.photos_total = list.length;
+    return c;
+  });
+}
 function photosBlock(r){
   var pr = st.reportProfile;
   var photos = (pr && pr.photos) || [];
   var head = '<div class="hint" style="margin:14px 0 6px">صور الحساب المبلّغ عنه' +
     (pr && pr.suspended ? ' <span class="pill" style="background:rgba(233,137,123,.16);color:#E9897B">الحساب موقوف</span>' : '') + '</div>';
   if(!pr) return head + '<div class="empty">مش قادر أجيب صور الحساب.</div>';
-  if(!photos.length) return head + '<div class="empty">الحساب ده مفيش له صور دلوقتي.</div>';
+  if(!photos.length) return head + '<div class="empty">' +
+    ((pr && pr.photos_total) ? 'الصور موجودة بس مش قادر أفتحها — جرّب تحديث الصفحة.' : 'الحساب ده مفيش له صور دلوقتي.') + '</div>';
   return head + '<div style="display:flex;gap:8px;flex-wrap:wrap">' + photos.map(function(u){
     return '<div style="width:104px">' +
       '<div style="width:104px;height:104px;border-radius:12px;overflow:hidden;background:#1A1C22;border:1px solid var(--line)">' +
@@ -1142,6 +1247,7 @@ function openReport(id){
   var r = st.reports.filter(function(x){ return x.id === id; })[0] || null;
   var detail = rpc('admin_report_detail', { p_report: id });
   var prof = (r && r.reported_id) ? rpc('admin_profile', { p_user: r.reported_id }).catch(function(){ return null; }) : Promise.resolve(null);
+  prof = prof.then(withSignedPhotos);
   return Promise.all([detail, prof]).then(function(res){
     st.reportMsgs = res[0] || []; st.reportProfile = res[1] || null;
     st.report = r; st.view = 'report'; st.busy = false; render();
@@ -1222,9 +1328,11 @@ document.addEventListener('click', function(e){
     st.section = d.v; st.err = ''; st.ok = '';
     st.view = d.v === 'reports' ? 'reports' : d.v === 'push' ? 'push'
            : d.v === 'stats' ? 'stats' : d.v === 'settings' ? 'settings'
-           : d.v === 'subs' ? 'subs' : d.v === 'cards' ? 'cards' : 'accounts';
+           : d.v === 'subs' ? 'subs' : d.v === 'cards' ? 'cards'
+           : d.v === 'rejects' ? 'rejects' : 'accounts';
     render();
     if(d.v === 'cards') loadCards().then(render);
+    if(d.v === 'rejects') loadRejects().then(render);
     if(d.v === 'reports') loadReports().then(render);
     if(d.v === 'stats') loadStats().then(render);
     if(d.v === 'settings') loadSettings().then(render);
@@ -1298,7 +1406,7 @@ document.addEventListener('click', function(e){
     rpc('admin_suspend', { p_user: sid2, p_on: true }).then(function(){
       st.busy = false; st.ok = 'الحساب اتوقف.';
       return rpc('admin_profile', { p_user: sid2 });
-    }).then(function(pr){ st.busy = false; st.reportProfile = pr; render(); })
+    }).then(withSignedPhotos).then(function(pr){ st.busy = false; st.reportProfile = pr; render(); })
       .catch(function(er){ st.busy = false; st.err = arErr(er.message); render(); });
     return;
   }
@@ -1308,7 +1416,7 @@ document.addEventListener('click', function(e){
     rpc('admin_remove_photo', { p_user: pid, p_url: purl }).then(function(){
       st.busy = false; st.ok = 'الصورة اتشالت من الحساب.';
       return rpc('admin_profile', { p_user: pid });
-    }).then(function(pr){ st.busy = false; st.reportProfile = pr; render(); })
+    }).then(withSignedPhotos).then(function(pr){ st.busy = false; st.reportProfile = pr; render(); })
       .catch(function(er){ st.busy = false; st.err = arErr(er.message); render(); });
     return;
   }
@@ -1398,6 +1506,21 @@ document.addEventListener('click', function(e){
       st.ok = 'رجّعت ' + ((res && res.removed) || 0) + ' كارت مرفوض' +
         (res && res.cards_left != null ? ' — بقى فاضل ' + res.cards_left + ' كارت.' : '.');
       refreshCards();
+    }).catch(function(er){ st.busy = false; st.err = arErr(er.message); render(); });
+    return;
+  }
+  if(a === 'rejall'){ st.rejAll = !st.rejAll; st.q = ''; render(); return; }
+  if(a === 'askrestoreuser'){ st.rejRestore = d.id; st.err = ''; st.ok = ''; render(); return; }
+  if(a === 'cancelrestoreuser'){ st.rejRestore = null; render(); return; }
+  if(a === 'dorestoreuser'){
+    var rid = d.id;
+    if(!rid) return;
+    st.busy = true; st.err = ''; st.ok = ''; st.rejRestore = null; render();
+    rpc('admin_return_all_passes', { p_user: rid }).then(function(res){
+      st.busy = false;
+      st.ok = 'رجّعت ' + ((res && res.removed) || 0) + ' كارت' +
+        (res && res.cards_left != null ? ' — بقى فاضل ' + res.cards_left + ' كارت للحساب ده.' : '.');
+      refreshRejects();
     }).catch(function(er){ st.busy = false; st.err = arErr(er.message); render(); });
     return;
   }
