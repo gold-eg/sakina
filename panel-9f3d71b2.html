@@ -117,6 +117,8 @@ function arErr(m){
   if(s.indexOf('JWT') >= 0 || s.indexOf('invalid claim') >= 0) return 'الجلسة انتهت، سجّل دخول تاني.';
   if(s.indexOf('Invalid login') >= 0 || s.indexOf('invalid_grant') >= 0) return 'الإيميل أو الباسورد غلط.';
   if(s.indexOf('Failed to fetch') >= 0 || s.indexOf('NetworkError') >= 0) return 'مفيش نت، جرّب تاني.';
+  if(s.indexOf('deck') >= 0 && s.indexOf('does not exist') >= 0) return 'دوال الكروت لسه مش متتعملة — شغّل ملف sakina-admin-cards-1.sql في Supabase.';
+  if(s.indexOf('Could not find the function public.admin_cards_overview') >= 0) return 'دوال الكروت لسه مش متتعملة — شغّل ملف sakina-admin-cards-1.sql في Supabase.';
   if(s.indexOf('support_missing') >= 0) return 'حساب سكينة لسه ماتعملش — شغّل ملف sakina-admin-message-1.sql في Supabase.';
   if(s.indexOf('empty_body') >= 0) return 'اكتب نص الرسالة الأول.';
   if(s.indexOf('too_long') >= 0) return 'الرسالة طويلة — الحد ٢٠٠٠ حرف.';
@@ -209,6 +211,7 @@ var st = {
   push: { title: '', text: '', to: 'all', pick: '', target: null, confirm: false, result: '', err: '' },
   stats: null, settings: null, settingsForm: null,
   subs: null, subsBusy: false, actConfirm: null, actMonths: 1, actPlan: null,
+  cards: null, cardsBusy: false, cardUser: null, cardData: null, cardBusy: false, retAllConfirm: null,
   msgTo: null, msgMode: 'support', msgThreads: null, msgThread: null, msgText: '', msgBusy: false, msgOk: '',
   cancelConfirm: null, showDup: false,
   seedCount: null, seedConfirm: false, reportProfile: null,
@@ -222,6 +225,7 @@ function render(){ app.innerHTML = st.view === 'login' ? viewLogin()
   : st.view === 'push' ? viewPush()
   : st.view === 'stats' ? viewStats()
   : st.view === 'settings' ? viewSettings()
+  : st.view === 'cards' ? viewCards()
   : st.view === 'subs' ? viewSubs()
   : st.view === 'reports' ? viewReports()
   : st.view === 'report' ? viewReport()
@@ -240,6 +244,7 @@ function segBar(){
   var newSubs = (st.subs || []).filter(function(r){ return r.status === 'new'; }).length;
   return '<div style="display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px">' +
     b('accounts', 'الحسابات', st.accounts.length || null) +
+    b('cards', 'الكروت', null) +
     b('reports', 'الإبلاغات', st.reports.length || null) +
     b('subs', 'طلبات', newSubs || null) +
     b('push', 'إشعار', null) +
@@ -265,6 +270,133 @@ function viewLogin(){
     '<div class="wrapbtns"><button class="btn" style="flex:1" data-a="dologin" ' + (st.busy?'disabled':'') + '>' + (st.busy?'بيدخل…':'دخول') + '</button></div>' +
     '<p class="hint">لو ظهرلك إن الحساب مش أدمن: شغّل ملف (٤) في Supabase وبعدين دخّل تاني.</p>' +
     '</div></main>';
+}
+
+/* ================== الكروت ================== */
+function loadCards(){
+  st.cardsBusy = true; st.err = '';
+  var p1 = rpc('admin_cards_overview').then(function(rows){ st.cards = rows || []; })
+    .catch(function(e){ st.cards = []; st.err = arErr(e.message); });
+  var p2 = (st.accounts && st.accounts.length) ? Promise.resolve() : loadAccounts();
+  return Promise.all([p1, p2]).then(function(){ st.cardsBusy = false; });
+}
+function accMap(){
+  var m = {};
+  (st.accounts || []).forEach(function(a){ m[a.id] = a; });
+  return m;
+}
+function openCardUser(id){
+  st.cardUser = id; st.cardData = null; st.cardBusy = true; st.retAllConfirm = null; st.ok = ''; render();
+  rpc('admin_user_cards', { p_user: id }).then(function(d){
+    st.cardData = d || null; st.cardBusy = false; render();
+  }).catch(function(e){ st.cardBusy = false; st.err = arErr(e.message); render(); });
+}
+function refreshCards(){
+  var uid = st.cardUser;
+  loadCards().then(function(){
+    if(!uid){ render(); return; }
+    return rpc('admin_user_cards', { p_user: uid }).then(function(d){ st.cardData = d || null; });
+  }).then(function(){ render(); }).catch(function(){ render(); });
+}
+function cardDetail(){
+  if(st.cardBusy) return '<div class="hint" style="margin-top:10px">بنجيب التفاصيل…</div>';
+  var d = st.cardData;
+  if(!d) return '<div class="hint" style="margin-top:10px">مفيش بيانات.</div>';
+  var liked = d.liked || [], passed = d.passed || [];
+  function line(x, kind){
+    var matched = !!x.matched;
+    var back = x.available ? 'رجع للديك خلاص' : ('باقي ' + x.back_in_days + ' يوم ويرجع لوحده');
+    return '<div class="row" style="align-items:center;padding:9px 0;border-top:1px solid rgba(255,255,255,.06)">' +
+      '<div style="flex:1;min-width:0">' +
+        '<div class="nm" style="font-size:14px">' + esc(x.name || 'بدون اسم') +
+          (matched ? ' <span class="pill green">ماتش</span>' : '') + '</div>' +
+        '<div class="em">' + (x.age ? esc(x.age) + ' سنة · ' : '') + esc(x.city || '—') + ' · ' + esc(ago(x.at)) +
+          (kind === 'pass' ? ' · ' + esc(back) : '') + '</div>' +
+      '</div>' +
+      '<button class="btn ghost sm" style="flex:0 0 92px" data-a="' + (kind === 'like' ? 'retlike' : 'retpass') +
+        '" data-id="' + esc(x.id) + '">رجّع</button></div>';
+  }
+  var likedRows = liked.slice(0, 60).map(function(x){ return line(x, 'like'); }).join('');
+  var passedRows = passed.slice(0, 60).map(function(x){ return line(x, 'pass'); }).join('');
+  return '<div class="card" style="margin-top:10px;background:rgba(255,255,255,.03)">' +
+    '<div class="row"><div style="flex:1">' +
+      '<div class="nm">كروت وحدود</div>' +
+      '<div style="margin-top:6px">' +
+        '<span class="chip" style="background:' + ((d.cards_left||0) === 0 ? 'rgba(233,137,123,.14)' : 'rgba(123,211,172,.14)') +
+          ';color:' + ((d.cards_left||0) === 0 ? '#E9897B' : '#7BD3AC') + '">' +
+          ((d.cards_left||0) === 0 ? 'مفيش كروت فاضلة' : 'فاضل ' + d.cards_left + ' كارت') + '</span>' +
+        '<span class="chip">' + (d.likes_today||0) + ' / ' + (d.likes_limit||10) + ' لايك النهاردة</span>' +
+        '<span class="chip">خطة: ' + esc(d.plan_name || 'المجاني') + '</span>' +
+      '</div></div>' +
+      '<button class="btn ghost sm" style="flex:0 0 70px" data-a="cardclose">إغلاق</button></div>' +
+
+    '<div style="margin-top:12px;font-size:13px;font-weight:800;color:#EDEFF5">عمل لايك لـ ' + liked.length +
+      '<span style="font-weight:600;color:#9AA0A6"> · دوس «رجّع» يشيل اللايك والكارت يرجع للديك</span></div>' +
+    (likedRows || '<div class="hint" style="margin:8px 0 0">مفيش لايكات لسه.</div>') +
+    (liked.length > 60 ? '<div class="hint">وفيه ' + (liked.length - 60) + ' كمان.</div>' : '') +
+
+    '<div style="margin-top:16px;font-size:13px;font-weight:800;color:#EDEFF5">رفض ' + passed.length +
+      '<span style="font-weight:600;color:#9AA0A6"> · الضغط على «رجّع» يرجّعه للتصفح فورًا</span></div>' +
+    (passedRows || '<div class="hint" style="margin:8px 0 0">مفيش كروت مرفوضة.</div>') +
+    (passed.length > 60 ? '<div class="hint">وفيه ' + (passed.length - 60) + ' كمان.</div>' : '') +
+    (passed.length
+      ? '<div class="wrapbtns" style="margin-top:12px">' +
+          '<button class="btn danger sm" style="flex:1" data-a="askretall">رجّع كل المرفوضة (' + passed.length + ')</button></div>'
+      : '') +
+    (st.retAllConfirm
+      ? '<div class="card" style="margin-top:10px;border:1px solid #E9897B;background:rgba(233,137,123,.08)">' +
+          '<div class="hint" style="line-height:1.9;color:#F0B4A9">هترجّع <b>' + st.retAllConfirm + ' كارت مرفوض</b> للحساب ده. ' +
+          'هيظهروا له تاني في التصفح على طول.</div>' +
+          '<div class="wrapbtns"><button class="btn ghost sm" style="flex:1" data-a="cancelretall">إلغاء</button>' +
+          '<button class="btn sm" style="flex:1" data-a="retall">أيوه، رجّعهم</button></div></div>'
+      : '') +
+    '</div>';
+}
+function viewCards(){
+  var q = st.q.trim().toLowerCase();
+  var am = accMap();
+  var all = st.cards || [];
+  var list = all.filter(function(c){
+    if(!q) return true;
+    var a = am[c.user_id] || {};
+    return ((a.name||'') + ' ' + (a.email||'') + ' ' + (a.phone||'')).toLowerCase().indexOf(q) >= 0;
+  });
+  var empty = all.filter(function(c){ return (c.cards_left||0) === 0; }).length;
+  var rows = list.map(function(c){
+    var a = am[c.user_id] || {};
+    var zero = (c.cards_left||0) === 0;
+    return '<div class="card">' +
+      '<div class="row">' +
+        '<div class="av">' + esc((a.name || '?').slice(0,1)) + '</div>' +
+        '<div style="flex:1;min-width:0">' +
+          '<div class="nm">' + esc(a.name || 'بدون اسم') +
+            (zero ? ' <span class="pill" style="background:rgba(233,137,123,.16);color:#E9897B">خلصت الكروت</span>' : '') + '</div>' +
+          '<div class="em">' + esc(a.email || '—') + '</div>' +
+          '<div style="margin-top:6px">' +
+            '<span class="chip" style="background:' + (zero ? 'rgba(233,137,123,.14)' : 'rgba(123,211,172,.14)') + ';color:' + (zero ? '#E9897B' : '#7BD3AC') + '">' +
+              (zero ? 'مفيش كروت' : 'فاضل ' + c.cards_left + ' كارت') + '</span>' +
+            '<span class="chip">' + (c.likes_today||0) + ' لايك النهاردة</span>' +
+            '<span class="chip">' + (c.total_likes||0) + ' لايك</span>' +
+            '<span class="chip">' + (c.total_passes||0) + ' رفض</span>' +
+            (c.matched_count ? '<span class="chip">' + c.matched_count + ' ماتش</span>' : '') +
+          '</div>' +
+        '</div>' +
+      '</div>' +
+      '<div class="wrapbtns">' +
+        '<button class="btn ghost sm" style="flex:1" data-a="askcarduser" data-id="' + esc(c.user_id) + '">التفاصيل وترجيع الكروت</button>' +
+      '</div>' +
+      (st.cardUser === c.user_id ? cardDetail() : '') +
+      '</div>';
+  }).join('');
+  return shell('الكروت (' + list.length + ')',
+    segBar() +
+    '<div class="hint" style="margin:0 0 10px;line-height:1.9">' +
+      'عدد الكروت = البروفايلات اللي لسه قدام الحساب في التصفح (مش اللي عمل لهم لايك أو رفضهم قريب أو بينهم ماتش). ' +
+      'اللي رفضه بيرجع لوحده بعد ٣ أيام، وتقدر ترجّعه هنا على طول.' +
+      (empty ? '<br><b style="color:#E9897B">' + empty + ' حساب خلصت كروته.</b>' : '') + '</div>' +
+    '<div class="search"><input class="input" data-q placeholder="دوّر بالاسم أو الإيميل…" value="' + esc(st.q) + '"></div>' +
+    (st.cardsBusy && !all.length ? '<div class="empty">بتحميل…</div>' : '') +
+    (rows || '<div class="empty">مفيش حسابات مطابقة.</div>'));
 }
 
 /* ================== الحسابات ================== */
@@ -1031,8 +1163,9 @@ document.addEventListener('click', function(e){
     st.section = d.v; st.err = ''; st.ok = '';
     st.view = d.v === 'reports' ? 'reports' : d.v === 'push' ? 'push'
            : d.v === 'stats' ? 'stats' : d.v === 'settings' ? 'settings'
-           : d.v === 'subs' ? 'subs' : 'accounts';
+           : d.v === 'subs' ? 'subs' : d.v === 'cards' ? 'cards' : 'accounts';
     render();
+    if(d.v === 'cards') loadCards().then(render);
     if(d.v === 'reports') loadReports().then(render);
     if(d.v === 'stats') loadStats().then(render);
     if(d.v === 'settings') loadSettings().then(render);
@@ -1167,6 +1300,46 @@ document.addEventListener('click', function(e){
       return loadAccounts();
     }).then(function(){ render(); })
       .catch(function(er){ st.busy = false; st.err = arErr(er.message); render(); });
+    return;
+  }
+  if(a === 'askcarduser'){
+    if(st.cardUser === d.id){ st.cardUser = null; st.cardData = null; st.retAllConfirm = null; render(); return; }
+    openCardUser(d.id); return;
+  }
+  if(a === 'cardclose'){ st.cardUser = null; st.cardData = null; st.retAllConfirm = null; render(); return; }
+  if(a === 'retpass' || a === 'retlike'){
+    var cuid = st.cardUser, tid = d.id, isLike = (a === 'retlike');
+    if(!cuid) return;
+    st.busy = true; st.err = ''; st.ok = ''; render();
+    rpc(isLike ? 'admin_return_like' : 'admin_return_pass', { p_user: cuid, p_target: tid })
+      .then(function(res){
+        st.busy = false;
+        if(isLike){
+          st.ok = (res && res.matched)
+            ? 'اللايك اتشال — بس بينهم ماتش، فالكارت مش هيرجع للتصفح.'
+            : 'اللايك اتشال والكارت رجع للتصفح.';
+        } else {
+          st.ok = 'الكارت رجع للتصفح' + (res && res.cards_left != null ? ' (بقى فاضل ' + res.cards_left + ' كارت).' : '.');
+        }
+        refreshCards();
+      }).catch(function(er){ st.busy = false; st.err = arErr(er.message); render(); });
+    return;
+  }
+  if(a === 'askretall'){
+    var nAll = (st.cardData && st.cardData.passed) ? st.cardData.passed.length : 0;
+    st.retAllConfirm = nAll; render(); return;
+  }
+  if(a === 'cancelretall'){ st.retAllConfirm = null; render(); return; }
+  if(a === 'retall'){
+    var ruid = st.cardUser;
+    if(!ruid) return;
+    st.busy = true; st.err = ''; st.ok = ''; st.retAllConfirm = null; render();
+    rpc('admin_return_all_passes', { p_user: ruid }).then(function(res){
+      st.busy = false;
+      st.ok = 'رجّعت ' + ((res && res.removed) || 0) + ' كارت مرفوض' +
+        (res && res.cards_left != null ? ' — بقى فاضل ' + res.cards_left + ' كارت.' : '.');
+      refreshCards();
+    }).catch(function(er){ st.busy = false; st.err = arErr(er.message); render(); });
     return;
   }
   if(a === 'askmsg'){
