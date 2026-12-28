@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- سكينة v36 — إشعارات + إيقاف حساب + إعدادات + ١٨ سنة + حذف الحساب + سياسة الخصوصية -->
+<!-- سكينة v38 — إشعارات + إيقاف حساب + إعدادات + ١٨ سنة + حذف الحساب + سياسة الخصوصية -->
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8">
@@ -887,6 +887,7 @@ function rowToPerson(r){
     showDistance: r.show_distance !== false, gender: r.gender,
     boost: !!(r.boost_until && new Date(r.boost_until).getTime() > Date.now()),
     support: !!r.support || r.id === SUPPORT_ID,
+    seeded: !!r.seeded,
     verified: false, online: false
   };
 }
@@ -1430,6 +1431,11 @@ function likesMeIds(){
   const out = [];
   (state.likesRaw || []).forEach(l => {
     if(!l || l.to_user !== uid) return;
+    /* نفس قاعدة التصفح: الجنس التاني بس */
+    const lp = byId(l.from_user);
+    if(!genderOk(lp)) return;
+    /* اللايكات الحقيقية بس — البروفايلات التجريبية مش بتحسب */
+    if(lp && lp.seeded) return;
     if(out.indexOf(l.from_user) < 0 && l.from_user !== uid) out.push(l.from_user);
   });
   return out.filter(id => !hiddenOrBlocked(id));
@@ -1487,6 +1493,11 @@ function doReport(id, reason){
 
 function like(id){
   if(!validId(id)) return;
+  const target = byId(id);
+  if(target && !genderOk(target)){
+    toast('سكينة للتعارف بين الجنسين — اللايك ده مش متاح');
+    return;
+  }
   const p = byId(id); if(!p) return;
   if(hiddenOrBlocked(id)) return;
   if(premiumLocked(p)){ ui.premiumId = id; ui.premiumPrompt = true; render(); return; }
