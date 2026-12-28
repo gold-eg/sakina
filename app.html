@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- سكينة v38 — إشعارات + إيقاف حساب + إعدادات + ١٨ سنة + حذف الحساب + سياسة الخصوصية -->
+<!-- سكينة v40 — نسيت الباسورد + إلغاء الماتش + حماية الصور + فلتر لايكات الجنس التاني + إشعارات + إيقاف حساب + إعدادات + ١٨ سنة + حذف الحساب + سياسة الخصوصية -->
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8">
@@ -710,6 +710,80 @@ async function apiSignOut(){
   storeSession(null);
 }
 
+/* ---- نسيت الباسورد ---- */
+async function apiRecover(email){
+  const r = await fetch(SB.url + '/auth/v1/recover', { method: 'POST',
+    headers: { 'Content-Type': 'application/json', apikey: SB.key },
+    body: JSON.stringify({ email: email }) });
+  if(!r.ok){ let t = ''; try { t = await r.text(); } catch(e){} throw new Error(t || ('recover ' + r.status)); }
+  return true;
+}
+async function apiVerifyRecovery(email, token){
+  const r = await fetch(SB.url + '/auth/v1/verify', { method: 'POST',
+    headers: { 'Content-Type': 'application/json', apikey: SB.key },
+    body: JSON.stringify({ type: 'recovery', email: email, token: token }) });
+  const j = await r.json().catch(function(){ return null; });
+  if(!r.ok || !j || !j.access_token){
+    throw new Error((j && (j.error_description || j.msg || j.message)) || 'invalid_code');
+  }
+  storeSession({ access_token: j.access_token, refresh_token: j.refresh_token,
+    expires_at: Date.now() + ((j.expires_in || 3600) - 60) * 1000, user: j.user });
+  return j.user;
+}
+async function apiVerifyHash(tokenHash){
+  const r = await fetch(SB.url + '/auth/v1/verify', { method: 'POST',
+    headers: { 'Content-Type': 'application/json', apikey: SB.key },
+    body: JSON.stringify({ type: 'recovery', token_hash: tokenHash }) });
+  const j = await r.json().catch(function(){ return null; });
+  if(!r.ok || !j || !j.access_token){
+    throw new Error((j && (j.error_description || j.msg || j.message)) || 'invalid_code');
+  }
+  storeSession({ access_token: j.access_token, refresh_token: j.refresh_token,
+    expires_at: Date.now() + ((j.expires_in || 3600) - 60) * 1000, user: j.user });
+  return j.user;
+}
+async function apiSetPassword(pw){
+  const r = await fetch(SB.url + '/auth/v1/user', { method: 'PUT',
+    headers: Object.assign({ 'Content-Type': 'application/json' }, authHeaders()),
+    body: JSON.stringify({ password: pw }) });
+  const j = await r.json().catch(function(){ return null; });
+  if(!r.ok) throw new Error((j && (j.error_description || j.msg || j.message)) || 'set_password_failed');
+  return j;
+}
+async function apiGetUser(){
+  const r = await fetch(SB.url + '/auth/v1/user', { headers: authHeaders() });
+  const j = await r.json().catch(function(){ return null; });
+  if(!r.ok || !j) throw new Error('session');
+  return j;
+}
+/* لو المستخدم فتح لينك الاستعادة من الإيميل: بنمسك التوكن من الرابط */
+function recoverFromHash(){
+  try {
+    const sp = new URLSearchParams(location.search || '');
+    const th = sp.get('token_hash');
+    if(th && (sp.get('type') === 'recovery' || sp.get('type') === 'email')){
+      ui.view = 'auth'; ui.authMode = 'reset'; ui.resetVia = 'link'; ui.resetHash = th; ui.authErr = '';
+      ui.resetEmail = ''; ui.resetCode = ''; ui.resetPass = ''; ui.resetPass2 = '';
+      try { history.replaceState(null, '', location.pathname); } catch(e){}
+      return true;
+    }
+  } catch(e){}
+  const h = String(location.hash || '');
+  if(h.indexOf('access_token=') < 0) return false;
+  const q = {};
+  h.replace(/^#/, '').split('&').forEach(function(kv){
+    const i = kv.indexOf('='); if(i < 0) return;
+    q[kv.slice(0, i)] = decodeURIComponent(kv.slice(i + 1));
+  });
+  if(q.type !== 'recovery' || !q.access_token) return false;
+  SB.session = { access_token: q.access_token, refresh_token: q.refresh_token || '',
+    expires_at: Date.now() + 3300 * 1000, user: null };
+  try { history.replaceState(null, '', location.pathname + location.search); } catch(e){}
+  ui.view = 'auth'; ui.authMode = 'reset'; ui.resetVia = 'link'; ui.authErr = '';
+  ui.resetEmail = ''; ui.resetCode = ''; ui.resetPass = ''; ui.resetPass2 = '';
+  return true;
+}
+
 /* ---- الصور ---- */
 async function signPath(path){
   const c = signed.get(path);
@@ -911,6 +985,9 @@ function arErr(msg){
   if(/already registered|already exists|User already/i.test(m)) return 'الإيميل ده معمول بيه حساب. جرّب تسجيل الدخول.';
   if(/Password should be at least|password.*6/i.test(m)) return 'الباسورد قصير: ٦ حروف على الأقل.';
   if(/Email not confirmed/i.test(m)) return 'لازم تأكد الإيميل الأول من اللينك اللي اتبعتلك.';
+  if(/invalid_code|invalid code|Token has expired|expired|otp/i.test(m)) return 'الكود غلط أو انتهت مدته. ابعته تاني وجرّب.';
+  if(/same password|should be different|New password should be different/i.test(m)) return 'الباسورد الجديد لازم يختلف عن القديم.';
+  if(/reauthentication|re-authenticat/i.test(m)) return 'لازم تسجل دخول الأول قبل ما تغيّر الباسورد.';
   if(/Unable to validate email|invalid format|invalid.*email/i.test(m)) return 'الإيميل مش مظبوط.';
   if(/rate limit|Too many|security purposes/i.test(m)) return 'محاولات كتير. استنى شوية وجرّب تاني.';
   if(/Failed to fetch|NetworkError|Load failed/i.test(m)) return 'مفيش نت، أو رابط المشروع غلط.';
@@ -930,7 +1007,8 @@ let state = DEF();
 try { loadReported(); } catch(e){}
 let ui = { view:'splash', onb:0, step:0, profileId:null, profileFrom:null, chatId:null, filters:false, matchId:null, pickSlot:null, shot:false,
   authMode:'in', email:'', pass:'', authErr:'', busy:false, premiumPrompt:false, premiumId:null, reqPhone:'', reqName:'', reqFile:null, reqPreview:'', reqBusy:false, reqSent:null,
-  safetyId:null, safetyMode:'menu', likesView:false, planPay:null, pushOn:false, delAccount:false, delBusy:false };
+  safetyId:null, safetyMode:'menu', likesView:false, planPay:null, pushOn:false, delAccount:false, delBusy:false,
+  resetEmail:'', resetCode:'', resetPass:'', resetPass2:'', resetVia:'', resetHash:'', resetBusy:false, unmatchBusy:false };
 
 function load(){
   try {
@@ -1724,6 +1802,8 @@ function vOnb(){
 
 /* ============ تسجيل الدخول ============ */
 function vAuth(){
+  if(ui.authMode === 'forgot') return vForgot();
+  if(ui.authMode === 'reset') return vReset();
   const up = ui.authMode === 'up';
   const err = ui.authErr
     ? '<div style="margin-top:14px;padding:12px 14px;border-radius:13px;background:rgba(230,140,124,.12);border:1px solid rgba(230,140,124,.35);color:#E68C7C;font-size:13px;line-height:1.6">' + esc(ui.authErr) + '</div>'
@@ -1749,6 +1829,55 @@ function vAuth(){
       '<button class="btn" data-a="auth-submit"' + (ui.busy ? ' disabled style="opacity:.6"' : '') + '>' + (ui.busy ? 'لحظة…' : (up ? 'اعمل الحساب' : 'دخول')) + '</button>' +
       '<div style="text-align:center;margin-top:12px"><button class="link" data-a="auth-switch">' +
         (up ? 'عندك حساب؟ سجّل دخول' : 'مفيش حساب؟ اعمل واحد') + '</button></div>' +
+      (up ? '' : '<div style="text-align:center;margin-top:8px"><button class="link" data-a="auth-forgot" style="color:#9A9CA8">نسيت الباسورد؟</button></div>') +
+    '</div></div>';
+}
+
+/* ============ نسيت الباسورد ============ */
+function vForgot(){
+  const err = ui.authErr
+    ? '<div style="margin-top:14px;padding:12px 14px;border-radius:13px;background:rgba(230,140,124,.12);border:1px solid rgba(230,140,124,.35);color:#E68C7C;font-size:13px;line-height:1.6">' + esc(ui.authErr) + '</div>'
+    : '';
+  return '<div class="screen"><div class="glow"></div>' +
+    '<div class="topbar"><button class="back" data-a="auth-cancelreset">' + I.chev + '</button>' +
+      '<div class="ttl">نسيت الباسورد</div></div>' +
+    '<div class="form">' +
+      '<div class="h-title">هنرجّعك لحسابك</div>' +
+      '<div class="h-sub">اكتب إيميل الحساب. هنبعتلك كود ٦ أرقام (ولينك كمان) على الإيميل ده.</div>' +
+      '<div class="field"><div class="label">الإيميل</div>' +
+        '<input class="input" type="email" inputmode="email" dir="ltr" autocomplete="email" data-u="resetEmail" value="' + esc(ui.resetEmail) + '" placeholder="name@example.com" style="text-align:left"></div>' +
+      err +
+      '<div style="margin-top:10px;color:#6B6E7A;font-size:11.5px;line-height:1.6">لو الإيميل مش موجود عندنا، مش هنقول — عشان محدش يعرف مين مسجل.</div>' +
+    '</div>' +
+    '<div class="foot-cta">' +
+      '<button class="btn" data-a="auth-submit"' + (ui.resetBusy ? ' disabled style="opacity:.6"' : '') + '>' + (ui.resetBusy ? 'بنبعت…' : 'ابعت الكود') + '</button>' +
+    '</div></div>';
+}
+function vReset(){
+  const viaLink = ui.resetVia === 'link';
+  const err = ui.authErr
+    ? '<div style="margin-top:14px;padding:12px 14px;border-radius:13px;background:rgba(230,140,124,.12);border:1px solid rgba(230,140,124,.35);color:#E68C7C;font-size:13px;line-height:1.6">' + esc(ui.authErr) + '</div>'
+    : '';
+  return '<div class="screen"><div class="glow"></div>' +
+    '<div class="topbar"><button class="back" data-a="auth-cancelreset">' + I.chev + '</button>' +
+      '<div class="ttl">باسورد جديد</div></div>' +
+    '<div class="form">' +
+      '<div class="h-title">اختار باسورد جديد</div>' +
+      '<div class="h-sub">' + (viaLink
+        ? 'فتحت اللينك اللي في الإيميل. اكتب الباسورد الجديد وخلاص.'
+        : 'بعتنالك كود على ' + esc(ui.resetEmail || 'إيميلك') + '. اكتب الكود والباسورد الجديد.') + '</div>' +
+      (viaLink ? '' :
+        '<div class="field"><div class="label">الكود (٦ أرقام)</div>' +
+        '<input class="input" type="text" inputmode="numeric" dir="ltr" autocomplete="one-time-code" data-u="resetCode" value="' + esc(ui.resetCode) + '" placeholder="123456" style="text-align:left;letter-spacing:3px"></div>') +
+      '<div class="field"><div class="label">الباسورد الجديد</div>' +
+        '<input class="input" type="password" dir="ltr" autocomplete="new-password" data-u="resetPass" value="' + esc(ui.resetPass) + '" placeholder="••••••••" style="text-align:left"></div>' +
+      '<div class="field"><div class="label">تاني مرة</div>' +
+        '<input class="input" type="password" dir="ltr" autocomplete="new-password" data-u="resetPass2" value="' + esc(ui.resetPass2) + '" placeholder="••••••••" style="text-align:left"></div>' +
+      err +
+      (viaLink ? '' : '<div style="margin-top:10px;text-align:center"><button class="link" data-a="auth-forgot" style="color:#9A9CA8">مش لاقي الكود؟ ابعته تاني</button></div>') +
+    '</div>' +
+    '<div class="foot-cta">' +
+      '<button class="btn" data-a="auth-submit"' + (ui.resetBusy ? ' disabled style="opacity:.6"' : '') + '>' + (ui.resetBusy ? 'لحظة…' : 'غيّر الباسورد') + '</button>' +
     '</div></div>';
 }
 
@@ -2301,12 +2430,27 @@ function vSafety(){
       '<button class="btn ghost sm" data-a="safetyback" style="margin-top:12px;width:100%">رجوع</button>' +
       '</div></div>';
   }
+  if(ui.safetyMode === 'unmatch'){
+    return '<div class="modal" data-a="closesafety-bg"><div class="panel">' +
+      '<div class="grab"></div>' +
+      '<h3>إلغاء الماتش مع ' + name + '</h3>' +
+      '<div class="hint2" style="line-height:2">المحادثة كلها وكل الرسايل هتتشال <b>للطرفين</b>، ومش هتشوفوا بعض تاني في التصفح. ' +
+        'الطرف التاني مش هيوصله إشعار ولا رسالة — الشات ببساطة بيختفي من عنده.</div>' +
+      '<div class="wrapbtns" style="display:flex;gap:10px;margin-top:6px">' +
+        '<button class="btn ghost sm" style="flex:1" data-a="safetyback"' + (ui.unmatchBusy ? ' disabled' : '') + '>رجوع</button>' +
+        '<button class="btn sm" style="flex:1;background:#E68C7C;color:#1a0f0c" data-a="dounmatch" data-id="' + (p ? p.id : '') + '"' + (ui.unmatchBusy ? ' disabled' : '') + '>' +
+          (ui.unmatchBusy ? 'بنلغي…' : 'أيوه، الغِ الماتش') + '</button>' +
+      '</div></div></div>';
+  }
   return '<div class="modal" data-a="closesafety-bg"><div class="panel">' +
     '<div class="grab"></div>' +
     '<h3>أمان</h3>' +
     '<div class="hint2">' + (p ? meWord('إيه اللي عايز تعمله مع ', 'إيه اللي عايزة تعمله مع ') + name + '؟' : 'اختار إجراء.') + '</div>' +
     '<div class="mrow" data-a="blocknow" data-id="' + (p ? p.id : '') + '" style="cursor:pointer"><span class="ic" style="color:#E68C7C">' + I.lock + '</span><div><div class="t" style="color:#E68C7C">حظر</div><div class="s">يختفي من التصفح وماتشزك، والشات بيتقفل. مفيش رجوع.</div></div><div class="end">' + I.chevL + '</div></div>' +
     '<div class="mrow" data-a="reportnow" data-id="' + (p ? p.id : '') + '" style="cursor:pointer"><span class="ic" style="color:#E9BC77">' + I.shield + '</span><div><div class="t">إبلاغ</div><div class="s">اختار سبب، والبروفايل يتشال من عندك.</div></div><div class="end">' + I.chevL + '</div></div>' +
+    (p && state.matched.indexOf(p.id) >= 0 && !isSupportChat(p.id)
+      ? '<div class="mrow" data-a="askunmatch" data-id="' + p.id + '" style="cursor:pointer"><span class="ic" style="color:#E68C7C">' + I.x + '</span><div><div class="t" style="color:#E68C7C">إلغاء الماتش</div><div class="s">المحادثة والرسايل تتشال للطرفين، ومش هتشوفوا بعض تاني.</div></div><div class="end">' + I.chevL + '</div></div>'
+      : '') +
     '<button class="btn ghost sm" data-a="closesafety" style="margin-top:12px;width:100%">إلغاء</button>' +
     '</div></div>';
 }
@@ -2510,6 +2654,38 @@ document.addEventListener('error', function(e){
   }
 }, true);
 
+/* ============ حماية الصور: ممنوع حفظ/تحميل/سحب الصور، والشاشة تتغطى في قايمة التطبيقات ============ */
+(function(){
+  const css = document.createElement('style');
+  css.textContent =
+    'img{-webkit-user-drag:none!important;user-select:none!important;-webkit-user-select:none!important;' +
+    '-webkit-touch-callout:none!important;pointer-events:none!important}' +
+    '.hero,.gal,.photos,.av,.pcard,.sheet,.pslot{-webkit-touch-callout:none!important;' +
+    '-webkit-user-select:none!important;user-select:none!important}' +
+    '#shield{position:fixed;inset:0;z-index:99999;background:#0E0F12;display:none}';
+  document.head.appendChild(css);
+
+  const shield = document.createElement('div');
+  shield.id = 'shield';
+  document.body.appendChild(shield);
+
+  const typing = t => !!(t && t.closest && t.closest('input,textarea,[contenteditable="true"]'));
+
+  // قايمة الضغط الطويل (حفظ الصورة) + السحب + Ctrl+S
+  document.addEventListener('contextmenu', e => { if(!typing(e.target)) e.preventDefault(); }, true);
+  document.addEventListener('dragstart', e => { if(e.target && e.target.tagName === 'IMG') e.preventDefault(); }, true);
+  document.addEventListener('keydown', e => {
+    if((e.ctrlKey || e.metaKey) && String(e.key).toLowerCase() === 's') e.preventDefault();
+  }, true);
+
+  // غطاء أسود لما التطبيق يخرج من المقدمة (يمنع صورة الشاشة في قايمة التطبيقات)
+  function cover(on){ shield.style.display = on ? 'block' : 'none'; }
+  document.addEventListener('visibilitychange', function(){ cover(document.hidden); });
+  window.addEventListener('blur', function(){ if(document.hidden) cover(true); });
+  window.addEventListener('focus', function(){ if(!document.hidden) cover(false); });
+  window.addEventListener('pageshow', function(){ cover(false); });
+})();
+
 /* ============ auth helpers ============ */
 async function afterAuth(){
   const me = await loadMe();
@@ -2548,6 +2724,44 @@ async function doAuth(){
     ui.busy = false; ui.authErr = arErr(e.message); render();
   }
 }
+async function doForgot(){
+  const email = (ui.resetEmail || '').trim();
+  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){ ui.authErr = 'اكتب إيميل مظبوط.'; render(); return; }
+  ui.authErr = ''; ui.resetBusy = true; render();
+  try{
+    await apiRecover(email);
+    ui.resetBusy = false; ui.authMode = 'reset'; ui.resetVia = 'code';
+    ui.resetCode = ''; ui.resetPass = ''; ui.resetPass2 = '';
+    render();
+    toast('بعتنالك كود على الإيميل. لو مش لاقيه بص في الـSpam.');
+  }catch(e){ ui.resetBusy = false; ui.authErr = arErr(e.message); render(); }
+}
+
+async function doReset(){
+  const pw = ui.resetPass || '', pw2 = ui.resetPass2 || '';
+  if(pw.length < 6){ ui.authErr = 'الباسورد ٦ حروف على الأقل.'; render(); return; }
+  if(pw !== pw2){ ui.authErr = 'الباسوردين مش زي بعض.'; render(); return; }
+  const viaLink = ui.resetVia === 'link';
+  if(!viaLink && !String(ui.resetCode || '').trim()){ ui.authErr = 'اكتب الكود اللي وصلك في الإيميل.'; render(); return; }
+  ui.authErr = ''; ui.resetBusy = true; render();
+  try{
+    if(viaLink && ui.resetHash){ await apiVerifyHash(ui.resetHash); }
+    else if(!viaLink) await apiVerifyRecovery((ui.resetEmail || '').trim(), String(ui.resetCode).trim());
+    await apiSetPassword(pw);
+    const u = await apiGetUser();
+    const cur = SB.session || {};
+    storeSession({ access_token: cur.access_token, refresh_token: cur.refresh_token || '',
+      expires_at: cur.expires_at || (Date.now() + 3300 * 1000), user: u });
+    ui.resetBusy = false; ui.resetVia = ''; ui.resetCode = ''; ui.resetPass = ''; ui.resetPass2 = '';
+    ui.authMode = 'in'; ui.resetEmail = ''; ui.resetHash = '';
+    await afterAuth();
+    startPolling();
+    toast('الباسورد اتغير، وانت داخل خلاص.');
+  }catch(e){
+    ui.resetBusy = false; ui.authErr = arErr(e.message); render();
+  }
+}
+
 async function doDeleteAccount(){
   if(ui.delBusy || !REAL) return;
   ui.delBusy = true; render();
@@ -2565,6 +2779,27 @@ async function doDeleteAccount(){
   }catch(err){
     ui.delBusy = false; render();
     toast(arErr(err.message));
+  }
+}
+
+async function doUnmatch(id){
+  const ch = state.chats[id];
+  const mid = ch && ch.matchId;
+  if(!mid || ui.unmatchBusy) return;
+  ui.unmatchBusy = true; render();
+  try{
+    await sb(REST + '/rpc/cancel_match', { method: 'POST',
+      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ p_match: mid }) });
+    delete state.chats[id];
+    state.matched = state.matched.filter(function(x){ return x !== id; });
+    if(state.blocks.indexOf(id) < 0) state.blocks.push(id);
+    ui.unmatchBusy = false; ui.safetyId = null; ui.safetyMode = 'menu';
+    ui.chatId = null; ui.view = 'chats';
+    render();
+    toast('الماتش اتلغى. مش هتشوفوا بعض تاني.');
+  }catch(e){
+    ui.unmatchBusy = false; ui.safetyMode = 'menu'; render();
+    toast(arErr(e.message));
   }
 }
 
@@ -2597,7 +2832,19 @@ document.addEventListener('click', function(e){
     case 'skip': ui.view = REAL ? 'auth' : 'create'; ui.step = 0; render(); break;
     case 'auth-back': ui.view = 'onb'; ui.onb = 2; ui.authErr = ''; render(); break;
     case 'auth-switch': ui.authMode = ui.authMode === 'up' ? 'in' : 'up'; ui.authErr = ''; render(); break;
-    case 'auth-submit': if(!ui.busy) doAuth(); break;
+    case 'auth-submit':
+      if(ui.busy || ui.resetBusy) break;
+      if(ui.authMode === 'forgot') doForgot();
+      else if(ui.authMode === 'reset') doReset();
+      else doAuth();
+      break;
+    case 'auth-forgot':
+      ui.authMode = 'forgot'; ui.authErr = '';
+      if(!ui.resetEmail) ui.resetEmail = ui.email || '';
+      render(); break;
+    case 'auth-cancelreset':
+      ui.authMode = 'in'; ui.authErr = ''; ui.resetCode = ''; ui.resetPass = ''; ui.resetPass2 = ''; ui.resetVia = '';
+      render(); break;
     case 'signout': if(!ui.busy) doSignOut(); break;
     case 'adult': state.me.adult = !state.me.adult; save(); render(); break;
     case 'privacy': try{ window.open('./privacy.html', '_blank'); }catch(e){} break;
@@ -2654,6 +2901,8 @@ document.addEventListener('click', function(e){
     case 'closepremium': ui.premiumPrompt = false; ui.premiumId = null; render(); break;
     case 'safety': if(!validId(d.id)) break; ui.safetyId = d.id; ui.safetyMode = (d.m === 'report' ? 'report' : 'menu'); render(); break;
     case 'closesafety': ui.safetyId = null; ui.safetyMode = 'menu'; render(); break;
+    case 'askunmatch': if(!validId(d.id)) break; ui.safetyMode = 'unmatch'; render(); break;
+    case 'dounmatch': if(!validId(d.id)) break; doUnmatch(d.id); break;
     case 'closesafety-bg': if(e.target.classList.contains('modal')){ ui.safetyId = null; ui.safetyMode = 'menu'; render(); } break;
     case 'closeplanssheet-bg': if(e.target.classList.contains('modal')){ ui.plans = false; render(); } break;
     case 'reportnow': ui.safetyMode = 'report'; render(); break;
@@ -2935,6 +3184,7 @@ function shouldPromo(){
 async function bootReal(){
   state = DEF();
   state.filters = DEF().filters;
+  if(recoverFromHash()){ render(); return; }
   ui.view = 'splash'; render();
   const s = loadSession();
   if(!s){
