@@ -796,7 +796,7 @@ function pushConfirm(tgtLabel){
 }
 
 /* ================== طلبات الاشتراك ================== */
-var PLAN_AR = { basic20: 'زيادة لايكات', plus40: 'بريميوم', pro60: 'بريميوم + تعزيز' };
+var PLAN_AR = { basic20: 'زيادة لايكات', plus40: 'بريميوم', pro60: 'بريميوم وتعزيز ولايك باك' };
 var ST_AR = { new: 'جديد', contacted: 'اتكلمت معاه', done: 'متفعّل', canceled: 'ملغي' };
 function planAr(p){ return PLAN_AR[p] || p || '—'; }
 function statusPill(s){
@@ -870,7 +870,7 @@ function viewSubs(){
     {});
 }
 function activateModal(r){
-  var months = st.actMonths || 1;
+  var months = 1;   /* الاشتراك شهري بس */
   var chosen = st.actPlan || r.plan;
   function mchip(v){
     return '<button class="btn ' + (months === v ? '' : 'ghost') + ' sm" data-a="actmonths" data-v="' + v + '" style="flex:1">' + v + ' شهر</button>';
@@ -884,7 +884,7 @@ function activateModal(r){
         '<div style="flex:1;min-width:0">' +
           '<div class="nm" style="font-size:14px">' + esc(planAr(id)) +
             (asked ? ' <span class="pill" style="background:rgba(233,188,119,.16);color:#E9BC77">هو طلب ده</span>' : '') + '</div>' +
-          '<div class="hint2" style="margin-top:3px">' + (id === 'basic20' ? '20 لايك في اليوم' : (id === 'pro60' ? 'بريميوم + تعزيز + 30 لايك' : 'بريميوم + 30 لايك')) + '</div>' +
+          '<div class="hint2" style="margin-top:3px">' + (id === 'basic20' ? '20 لايك في اليوم' : (id === 'pro60' ? 'بريميوم وتعزيز ولايك باك · 30 لايك في اليوم' : 'بريميوم · 30 لايك في اليوم')) + '</div>' +
         '</div>' +
         '<div style="width:20px;height:20px;border-radius:50%;border:2px solid ' + (on ? '#C9A227' : 'rgba(255,255,255,.25)') + ';display:grid;place-items:center">' +
           (on ? '<div style="width:10px;height:10px;border-radius:50%;background:#C9A227"></div>' : '') + '</div>' +
@@ -901,10 +901,11 @@ function activateModal(r){
     '<div class="hint2" style="margin-bottom:8px">هتفعّل أنهي باقة؟</div>' +
     pchip('basic20') + pchip('plus40') + pchip('pro60') +
     '<div class="hint2" style="margin:10px 0 8px">لمدة قد إيه؟</div>' +
-    '<div style="display:flex;gap:8px">' + mchip(1) + mchip(3) + mchip(12) + '</div>' +
+    '<div class="hint2" style="background:rgba(255,255,255,.04);border:1px solid var(--line);border-radius:12px;padding:10px 12px">' +
+      'شهر واحد بس — الاشتراك في سكينة شهري، ويتجدد بالطلب من جديد.</div>' +
     '<div class="wrapbtns" style="margin-top:14px">' +
       '<button class="btn ghost" style="flex:1" data-a="cancelact">إلغاء</button>' +
-      '<button class="btn" style="flex:1" data-a="doactivate" data-id="' + esc(r.id) + '" ' + (st.busy?'disabled':'') + '>' + (st.busy?'بيفعّل…':'فعّل ' + esc(planAr(chosen)) + ' · ' + months + ' شهر') + '</button>' +
+      '<button class="btn" style="flex:1" data-a="doactivate" data-id="' + esc(r.id) + '" ' + (st.busy?'disabled':'') + '>' + (st.busy?'بيفعّل…':'فعّل الاشتراك') + '</button>' +
     '</div><div style="height:6px"></div>' +
     '</div></div>';
 }
@@ -1318,7 +1319,7 @@ document.addEventListener('click', function(e){
   }
   if(a === 'cancelact'){ st.actConfirm = null; render(); return; }
   if(a === 'cancelact-bg'){ if(e.target.classList.contains('modal')){ st.actConfirm = null; render(); } return; }
-  if(a === 'actmonths'){ st.actMonths = parseInt(d.v, 10) || 1; render(); return; }
+  if(a === 'actmonths'){ st.actMonths = 1; render(); return; }
   if(a === 'actplan'){ st.actPlan = d.v; render(); return; }
   if(a === 'toggledup'){ st.showDup = !st.showDup; render(); return; }
   if(a === 'askcancel'){ st.cancelConfirm = d.id; st.err=''; st.ok=''; render(); return; }
@@ -1335,7 +1336,7 @@ document.addEventListener('click', function(e){
     return;
   }
   if(a === 'doactivate'){
-    var rid = d.id, rm = st.actMonths || 1, rp = st.actPlan || null;
+    var rid = d.id, rm = 1, rp = st.actPlan || null;
     st.busy = true; st.err=''; st.ok=''; render();
     rpc('admin_activate_request', { p_id: rid, p_months: rm, p_plan: rp }).then(function(res){
       st.busy = false; st.actConfirm = null;

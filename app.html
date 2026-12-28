@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- سكينة v34 — إشعارات + إيقاف حساب + إعدادات + ١٨ سنة + حذف الحساب + سياسة الخصوصية -->
+<!-- سكينة v36 — إشعارات + إيقاف حساب + إعدادات + ١٨ سنة + حذف الحساب + سياسة الخصوصية -->
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8">
@@ -478,7 +478,7 @@ let PLANS = {
   free:    { id:'free',    name:'المجاني',            price:0,  anchor:0,   likes:10, premium:false, boost:false },
   basic20: { id:'basic20', name:'زيادة لايكات',        price:20, anchor:40,  likes:20, premium:false, boost:false },
   plus40:  { id:'plus40',  name:'بريميوم',             price:30, anchor:60,  likes:30, premium:true,  boost:false },
-  pro60:   { id:'pro60',   name:'بريميوم + تعزيز',     price:60, anchor:120, likes:30, premium:true,  boost:true }
+  pro60:   { id:'pro60',   name:'بريميوم وتعزيز ولايك باك', price:60, anchor:120, likes:30, premium:true,  boost:true }
 };
 const PLAN_ORDER = ['basic20','plus40','pro60'];
 
@@ -1389,6 +1389,19 @@ function planLine(){
   const until = d ? (' · لحد ' + d.toLocaleDateString('ar-EG', { day:'numeric', month:'long' })) : '';
   return pl.name + ' · ' + pl.likes + ' لايك في اليوم' + until;
 }
+/* اللايك باك: أكبر باقة بس (اللي فيها التعزيز).
+   صور اللي عملوا لك لايك: واضحة مع أي باقة بريميوم. */
+function biggestPlanId(){
+  for(var i = 0; i < PLAN_ORDER.length; i++){
+    var pl = PLANS[PLAN_ORDER[i]];
+    if(pl && pl.boost) return PLAN_ORDER[i];
+  }
+  return 'pro60';
+}
+function biggestPlanName(){ var pl = PLANS[biggestPlanId()]; return pl ? pl.name : 'بريميوم وتعزيز ولايك باك'; }
+function canLikeBack(){ return !!(subActive() && state.sub && state.sub.plan === biggestPlanId()); }
+function canSeeLikerPhotos(){ return isPremium(); }
+
 function premiumLocked(p){ return !!(p && p.premium) && !isPremium() && p.id !== myId(); }
 function activatePremiumDemo(){
   if(!PREMIUM_DEMO){ toast('البريميوم مش متاح دلوقتي.'); return; }
@@ -1988,8 +2001,8 @@ function vPromo(){
     return String(svg).replace('class="icon"', 'class="icon" style="width:' + size + 'px;height:' + size + 'px"');
   };
   const feats = [
-    [I.heartFill, 'لايكات أكتر كل يوم', 'الحد المجاني صغير — البريميوم بيديك مساحة أوسع'],
-    [I.spark, 'البريميوم والماتش معاهم', 'شوف أصحاب البروفايلات البريميوم واعمل لايك عادي'],
+    [I.heartFill, 'شوف مين عمل لك لايك', 'القايمة مفتوحة للكل — والصور بتوضح مع بريميوم'],
+    [I.spark, 'لايك باك فوري', 'ترد اللايك وتعمل ماتش على طول — مع أكبر باقة «' + biggestPlanName() + '»'],
     [I.star, 'تعزيز ظهور بروفايلك', 'بروفايلك يطلع لناس أكتر في منطقتك']
   ].map(function(f, i){
     return (i ? '<div style="height:1px;background:rgba(255,255,255,.055);margin:0 14px"></div>' : '') +
@@ -2041,6 +2054,8 @@ function vPlans(){
       '<div class="pf on">' + I.heartFill.replace('class="icon"','class="icon" style="width:13px;height:13px"') + ' ' + pl.likes + ' لايك في اليوم</div>' +
       '<div class="pf ' + (pl.premium ? 'on' : 'off') + '">' + (pl.premium ? '✓' : '✕') + ' يفتح البريميوم والماتش معاهم</div>' +
       '<div class="pf ' + (pl.boost ? 'on' : 'off') + '">' + (pl.boost ? '✓' : '✕') + ' تعزيز ظهور بروفايلك</div>' +
+      '<div class="pf ' + (pl.premium ? 'on' : 'off') + '">' + (pl.premium ? '✓' : '✕') + ' صور اللي عملوا لك لايك واضحة</div>' +
+      '<div class="pf ' + (pl.boost ? 'on' : 'off') + '">' + (pl.boost ? '✓' : '✕') + ' لايك باك — ترد على اللي عملوا لك لايك</div>' +
       '<button class="btn ' + (isCur ? 'ghost' : 'gold') + ' sm" data-a="planpay" data-v="' + id + '" style="width:100%;margin-top:10px">' + (isCur ? 'متجددة' : 'اطلب الخطة') + '</button>' +
     '</div>';
   }).join('');
@@ -2048,8 +2063,13 @@ function vPlans(){
     '<div class="main-head safe-top"><div style="font-size:23px;font-weight:900">الاشتراك</div>' +
       '<button class="hbtn" data-a="closesheet2">' + I.chevL + '</button></div>' +
     '<div class="scroll" style="padding:0 16px 90px">' +
-      '<div class="s" style="color:#98a0b0;font-size:13px;margin:4px 0 14px;line-height:1.9">خطتك دلوقتي: <b style="color:#E9BC77">' + esc(planLine()) + '</b><br>' +
+      '<div class="s" style="color:#98a0b0;font-size:13px;margin:4px 0 10px;line-height:1.9">خطتك دلوقتي: <b style="color:#E9BC77">' + esc(planLine()) + '</b><br>' +
         'كل اللايكات بترجع كل يوم الساعة ١٢ بالليل بتوقيت القاهرة.</div>' +
+      '<div style="display:flex;gap:10px;padding:12px 14px;margin-bottom:12px;border-radius:16px;background:rgba(233,188,119,.08);border:1px solid rgba(233,188,119,.28)">' +
+        '<span style="color:#E9BC77;display:flex;flex:none">' + I.lock.replace('class="icon"','class="icon" style="width:18px;height:18px"') + '</span>' +
+        '<div style="font-size:12.5px;line-height:1.9;color:#C9CFDA">اللايك باك (إنك ترد على اللي عملوا لك لايك) متاح مع أكبر باقة «' +
+          esc(biggestPlanName()) + '» بس. أي باقة بريميوم بتوضّح صور اللي عملوا لك لايك.</div>' +
+      '</div>' +
       (state.req && PLANS[state.req.plan]
         ? '<div class="mrow" data-a="plans" style="border:1px solid rgba(233,188,119,.35);margin-bottom:12px"><span class="ic" style="color:#E9BC77">' + I.spark + '</span><div><div class="t">طلبك على خطة ' + PLANS[state.req.plan].name + ' مستني</div><div class="s">هنتواصل معاك على ' + esc(state.req.phone || '') + ' عشان نأكد التحويل</div></div></div>'
         : '') +
@@ -2203,7 +2223,8 @@ function demoActivate(plan){
 const REPORT_REASONS = ['محتوى غير لائق', 'تحرش أو كلام سيء', 'حساب مزيف أو انتحال', 'تسويق أو احتيال', 'بروفايل مزعج أو مكرر', 'سبب تاني'];
 function vLikes(){
   const ids = likesMeIds();
-  const prem = isPremium();
+  const clear = canSeeLikerPhotos();
+  const back = canLikeBack();
   const head = '<div class="main-head safe-top"><div style="font-size:23px;font-weight:900">من عمل لك لايك</div>' +
     '<button class="hbtn" data-a="tab" data-v="browse">' + I.chevL + '</button></div>';
   if(!ids.length){
@@ -2214,22 +2235,32 @@ function vLikes(){
   const rows = ids.map(id => {
     const p = byId(id); if(!p) return '';
     const face = '<div class="nm2">' + esc(p.name) + (p.age ? ' · ' + p.age : '') + '</div>';
-    if(!prem){
-      return '<div class="chatrow" data-a="premiumup" style="cursor:pointer">' +
-        '<div class="av"><img src="' + img(p.photos[0]) + '" style="filter:blur(8px) brightness(.94)"></div>' +
-        '<div class="mid">' + face + '<div class="lm">عمل لك لايك · اعمل ترقية عشان ' + pWord(p, 'تشوفه', 'تشوفها') + '</div></div>' +
-        '<div class="rt"><span class="pill gold" style="font-size:11px">★</span></div></div>';
-    }
-    return '<div class="chatrow" data-a="openliker" data-id="' + id + '">' +
-      '<div class="av"><img src="' + img(p.photos[0]) + '"></div>' +
-      '<div class="mid">' + face + '<div class="lm">' + esc(p.city || '') + (p.city ? ' · ' : '') + 'عمل لك لايك</div></div>' +
-      '<div class="rt"><button class="btn sm" data-a="likeback" data-id="' + id + '" style="padding:7px 12px;font-size:12.5px">لايك باك</button></div></div>';
+    const av = '<div class="av"><img src="' + img(p.photos[0]) + '"' +
+      (clear ? '' : ' style="filter:blur(9px) brightness(.92);transform:scale(1.1)"') + '>' +
+      (clear ? '' : '<span style="position:absolute;inset:0;display:grid;place-items:center;color:#E9BC77">' +
+        I.lock.replace('class="icon"','class="icon" style="width:16px;height:16px"') + '</span>') + '</div>';
+    const sub = '<div class="lm">' + esc(p.city || '') + (p.city ? ' · ' : '') + 'عمل لك لايك</div>';
+    const btn = back
+      ? '<button class="btn sm" data-a="likeback" data-id="' + id + '" style="padding:7px 12px;font-size:12.5px">لايك باك</button>'
+      : '<button class="btn ghost sm" data-a="plans" style="padding:7px 11px;font-size:12px;display:flex;gap:5px;align-items:center">' +
+          I.lock.replace('class="icon"','class="icon" style="width:12px;height:12px"') + ' لايك باك</button>';
+    return '<div class="chatrow" data-a="' + (clear ? 'openliker' : 'plans') + '" data-id="' + id + '" style="position:relative">' +
+      av + '<div class="mid">' + face + sub + '</div>' +
+      '<div class="rt">' + btn + '</div></div>';
   }).join('');
+  const note = (!clear || !back)
+    ? '<div class="safety" style="margin:0 0 10px"><span class="ic" style="color:#E9BC77">' + I.spark + '</span><div>' +
+        '<div class="t">' + ids.length + ' شخص عمل لك لايك</div>' +
+        '<div class="s" style="line-height:1.9">' +
+          (!clear ? 'الصور مموّهة. مع أي باقة بريميوم بتشوفها واضحة.' : '') +
+          (!clear && !back ? '<br>' : '') +
+          (!back ? 'واللايك باك — إنك ترد اللايك وتعمل ماتش — مع أكبر باقة «' + esc(biggestPlanName()) + '».' : '') +
+        '</div></div>' +
+        '<button class="btn gold sm" data-a="plans" style="flex:0 0 auto;padding:8px 12px;font-size:12px">شوف الباقات</button></div>'
+    : '';
   return '<div class="screen"><div class="glow"></div>' + head +
-    '<div class="list">' +
-      (prem ? '' : '<div class="safety" style="margin:0 0 10px"><span class="ic" style="color:#E9BC77">' + I.spark + '</span><div><div class="t">' + ids.length + ' شخص عمل لك لايك</div><div class="s">بريميوم بيوريك مين هم، وتقدر تعمل لايك باك على طول.</div></div></div>') +
-      rows +
-      '<div class="safety" style="margin:12px 0 0"><span class="ic">' + I.heartFill + '</span><div><div class="t">اللايك باك بيعمل ماتش فورًا</div><div class="s">لو الطرفين عملوا لايك، الشات بيفتح على طول في تاب الرسايل.</div></div></div>' +
+    '<div class="list">' + note + rows +
+      '<div class="safety" style="margin:12px 0 0"><span class="ic">' + I.heartFill + '</span><div><div class="t">اللايك باك بيعمل ماتش فورًا</div><div class="s">لو الطرفين عملوا لايك، الشات بيفتح على طول.</div></div></div>' +
     '</div>' + tabs('browse') + '</div>';
 }
 
@@ -2637,7 +2668,13 @@ document.addEventListener('click', function(e){
     }
     case 'closesheet2': ui.view = 'me'; render(); break;
     case 'openliker': ui.profileFrom = null; ui.profileId = d.id; render(); break;
-    case 'likeback': ui.view = 'browse'; like(d.id); break;
+    case 'likeback':
+      if(!canLikeBack()){
+        toast('اللايك باك مع أكبر باقة — «' + biggestPlanName() + '»');
+        ui.view = 'plans'; ui.chatId = null; ui.profileId = null; render();
+        break;
+      }
+      ui.view = 'browse'; like(d.id); break;
     case 'closepremium-bg': if(e.target.classList.contains('modal')){ ui.premiumPrompt = false; ui.premiumId = null; render(); } break;
     case 'pass': if(!validId(d.id)) break; lastPassed = d.id; pass(d.id); break;
     case 'undo':
