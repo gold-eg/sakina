@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- سكينة v29 — إشعارات + إيقاف حساب + إعدادات + ١٨ سنة + حذف الحساب + سياسة الخصوصية -->
+<!-- سكينة v30 — إشعارات + إيقاف حساب + إعدادات + ١٨ سنة + حذف الحساب + سياسة الخصوصية -->
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8">
@@ -501,6 +501,10 @@ function strike(v){
 //    شكله زي sakina@instapay. مفيش رقم موبايل بيظهر في التطبيق خالص.
 const PAY_IPA = 'sabryabdelsameea@instapay';
 
+/* حساب الدعم الرسمي «سكينة» — ثابت في قاعدة البيانات، ومش بيتحسب ماتش رومانسي. */
+const SUPPORT_ID = '00000000-0000-4000-8000-000000000001';
+const SUPPORT_NAME = 'سكينة';
+
 const LIMITS = {
   LIKES_PER_DAY: 10,            // الحد الأساسي — الخطة بتزود عليه
   PASS_COOLDOWN_DAYS: 3,        // الكارت المرفوض يرجع بعد كام يوم
@@ -846,15 +850,26 @@ function matchDeadline(id){
   return t ? t + LIMITS.MATCH_WINDOW_H * 3600000 : null;
 }
 function matchHoursLeft(id){
+  if(isSupportChat(id)) return null;
   const dl = matchDeadline(id);
   if(!dl) return null;
   return Math.round((dl - Date.now()) / 3600000);
 }
 function chatDead(id){
+  if(isSupportChat(id)) return false;
   if(!LIMITS.MATCH_EXPIRE_UNANSWERED) return false;
   if(chatDone(id)) return false;
   const dl = matchDeadline(id);
   return dl != null && Date.now() > dl;
+}
+
+/* حساب الدعم بيتعرض دايمًا من غير ما نعتمد على صف البروفايل،
+   عشان يبان لكل المستخدمين مهما كانت سياسات القراءة. */
+function supportPerson(){
+  return { id: SUPPORT_ID, name: SUPPORT_NAME, age: null, city: '', bio: 'حساب الدعم — بنرد عليك من هنا.',
+    prayer: '', marital: '', looking: '', country: 'EG', lat: null, lng: null, photos: [],
+    privatePhotos: false, premium: false, showDistance: false, gender: null, boost: false,
+    support: true, verified: false, online: false };
 }
 
 /* ---- تحويل صف قاعدة البيانات لشكل البروفايل في الواجهة ---- */
@@ -866,6 +881,7 @@ function rowToPerson(r){
     photos: r.photos || [], privatePhotos: !!r.photo_privacy, premium: !!r.premium,
     showDistance: r.show_distance !== false, gender: r.gender,
     boost: !!(r.boost_until && new Date(r.boost_until).getTime() > Date.now()),
+    support: !!r.support || r.id === SUPPORT_ID,
     verified: false, online: false
   };
 }
@@ -945,6 +961,17 @@ function byId(id){
   if(!id) return null;
   if(REAL) return (state.people && state.people[id]) || null;
   return S.profiles.concat(S.matched).find(p => p.id === id) || null;
+}
+function supAvatar(size){
+  var w = size || 20;
+  return '<div class="av" style="display:flex;align-items:center;justify-content:center;background:rgba(143,183,245,.14);color:#8FB7F5">' +
+    String(I.shield).replace('class="icon"','class="icon" style="width:' + w + 'px;height:' + w + 'px"') + '</div>';
+}
+function isSupportChat(id){
+  if(!id) return false;
+  if(id === SUPPORT_ID) return true;
+  const p = byId(id);
+  return !!(p && p.support);
 }
 function unreadTotal(){ return Object.values(state.chats).reduce((n,c) => n + (c.unread||0), 0); }
 function maritalList(){
@@ -1100,6 +1127,7 @@ function applyData(d){
   if(d.settings) applySettings(d.settings);
   const people = d.profiles ? {} : (state.people || {});
   if(d.profiles) d.profiles.forEach(r => {
+    if(r.support || r.id === SUPPORT_ID) return;   /* مش شخص للتصفح */
     if(r.suspended){ delete people[r.id]; return; }
     if(r.id !== uid) people[r.id] = rowToPerson(r);
   });
@@ -1124,6 +1152,7 @@ function applyData(d){
   else if(d.subs) state.sub = null;
   (d.matches || []).forEach(m => {
     const other = m.user_a === uid ? m.user_b : m.user_a;
+    if(other === SUPPORT_ID && !people[other]) people[other] = supportPerson();
     if(!people[other]){ missing.push(other); return; }
     if(isBlocked(other) || isHidden(other)) return;
     matched.push(other);
@@ -1187,7 +1216,8 @@ async function syncAll(opts){
     (d.matches || []).forEach(m => {
       if(!db.seenMatches[m.id]){
         db.seenMatches[m.id] = true;
-        if(db.hydrated) fresh.push(m.user_a === uid ? m.user_b : m.user_a);
+        const oth = m.user_a === uid ? m.user_b : m.user_a;
+        if(db.hydrated && oth !== SUPPORT_ID) fresh.push(oth);
       }
     });
     let missing = applyData(d) || [];
@@ -2100,6 +2130,11 @@ function vMatch(p){
 /* ============ chat list ============ */
 function lastMsg(id){
   const c = state.chats[id];
+  if(isSupportChat(id)){
+    if(!c || !c.msgs.length) return { text:'فريق سكينة — ابعت لنا أي سؤال أو مشكلة', tm:'' };
+    const sm = c.msgs[c.msgs.length - 1];
+    return { text:(sm.from === 'me' ? 'إنت: ' : '') + sm.text, tm:sm.tm };
+  }
   if(chatDead(id)) return { text:'انتهى الماتش — محدش رد في أول ' + LIMITS.MATCH_WINDOW_H + ' ساعة', tm:'' };
   if(!c || !c.msgs.length){
     const h = matchHoursLeft(id);
@@ -2118,9 +2153,10 @@ function lastMsg(id){
 
 function vChats(){
   const allMatched = state.matched.slice().reverse();
-  const matched = allMatched.filter(id => !chatDead(id));
+  const live = allMatched.filter(id => !chatDead(id));
   const deadIds = allMatched.filter(id => chatDead(id));
-  const fresh = matched.filter(id => !(state.chats[id] && state.chats[id].msgs.length));
+  const matched = live.filter(isSupportChat).concat(live.filter(id => !isSupportChat(id)));
+  const fresh = matched.filter(id => !isSupportChat(id) && !(state.chats[id] && state.chats[id].msgs.length));
   const nmRow = fresh.length
     ? '<div class="newmatch"><div class="t">ماتشز جديدة · ' + fresh.length + '</div><div class="nmrow">' +
       fresh.map(id => { const p = byId(id); return p ? '<div class="nm" data-a="openchat" data-id="' + id + '"><div class="a" data-a="chatprofile" data-id="' + id + '"><img src="' + img(p.photos[0]) + '"></div><div class="n">' + esc(p.name) + '</div></div>' : ''; }).join('') +
@@ -2130,8 +2166,9 @@ function vChats(){
     const p = byId(id); if(!p) return '';
     const l = lastMsg(id), c = state.chats[id] || {};
     return '<div class="chatrow ' + (c.unread ? 'unread' : '') + '" data-a="openchat" data-id="' + id + '">' +
-      '<div class="av" data-a="chatprofile" data-id="' + id + '"><img src="' + img(p.photos[0]) + '">' + (p.online ? '<i class="on"></i>' : '') + '</div>' +
-      '<div class="mid"><div class="nm2">' + esc(p.name) + (p.verified ? '<span class="v">' + I.check + '</span>' : '') + '</div>' +
+      (isSupportChat(id) ? supAvatar(20) : '<div class="av" data-a="chatprofile" data-id="' + id + '"><img src="' + img(p.photos[0]) + '">' + (p.online ? '<i class="on"></i>' : '') + '</div>') +
+      '<div class="mid"><div class="nm2">' + esc(p.name) + (p.verified ? '<span class="v">' + I.check + '</span>' : '') +
+        (isSupportChat(id) ? '<span style="font-size:10px;font-weight:800;color:#8FB7F5;background:rgba(143,183,245,.14);border-radius:6px;padding:2px 6px;margin-inline-start:6px">فريق التطبيق</span>' : '') + '</div>' +
       '<div class="lm">' + esc(l.text) + '</div></div>' +
       '<div class="rt"><span class="tm">' + l.tm + '</span>' + (c.unread ? '<span class="un">' + c.unread + '</span>' : '') + '</div></div>';
   }).join('');
@@ -2150,7 +2187,9 @@ function vChats(){
 /* ============ thread ============ */
 function msgsHTML(id){
   const p = byId(id), c = state.chats[id] || { msgs:[] };
-  const bar = '<div class="matchbar">' + I.heartFill.replace('class="icon"','class="icon" style="width:13px;height:13px"') + ' إنتو عملتوا ماتش — خدوا وقتكم واتكلموا باحترام</div>';
+  const bar = isSupportChat(id)
+    ? '<div class="matchbar">' + I.shield + ' ده حساب سكينة الرسمي. بنرد على الأسئلة والمشاكل هنا — متبعتش فلوس أو بيانات دفع لأي حد.</div>'
+    : '<div class="matchbar">' + I.heartFill.replace('class="icon"','class="icon" style="width:13px;height:13px"') + ' إنتو عملتوا ماتش — خدوا وقتكم واتكلموا باحترام</div>';
   if(!c.msgs.length){
     return bar + '<div class="day">لسه مفيش كلام</div>' +
       '<div class="opener" data-a="opener"><b>جرّب تبدأ بـ:</b> ' + esc(S.openers[0]) + '</div>';
@@ -2164,9 +2203,10 @@ function vThread(){
   return '<div class="screen thread">' +
     '<div class="thead safe-top">' +
       '<button class="back" data-a="tab" data-v="chats">' + I.chev + '</button>' +
-      '<div class="av" data-a="chatprofile" data-id="' + id + '"><img src="' + img(p.photos[0]) + '"></div>' +
+      (isSupportChat(id) ? supAvatar(18) : '<div class="av" data-a="chatprofile" data-id="' + id + '"><img src="' + img(p.photos[0]) + '"></div>') +
       '<div><div class="nm">' + esc(p.name) + '</div><div class="st">' +
-        (chatDead(id) ? '<span style="color:#E68C7C">الماتش انتهى</span>'
+        (isSupportChat(id) ? '<span style="color:#8FB7F5">فريق التطبيق · للدعم والمساعدة</span>'
+          : chatDead(id) ? '<span style="color:#E68C7C">الماتش انتهى</span>'
           : (chatDone(id) ? 'الشات مفتوح'
              : 'باقي ' + Math.max(0, matchHoursLeft(id) || 0) + ' ساعة تردّوا فيها')) + '</div></div>' +
       '<div class="act"><button class="hbtn" data-a="safety" data-id="' + id + '" style="width:36px;height:36px;border-radius:11px">' + I.shield + '</button></div>' +
