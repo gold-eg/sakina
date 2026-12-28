@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- سكينة v33 — إشعارات + إيقاف حساب + إعدادات + ١٨ سنة + حذف الحساب + سياسة الخصوصية -->
+<!-- سكينة v34 — إشعارات + إيقاف حساب + إعدادات + ١٨ سنة + حذف الحساب + سياسة الخصوصية -->
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8">
@@ -1059,6 +1059,14 @@ if('serviceWorker' in navigator && navigator.serviceWorker.addEventListener){
   });
 }
 
+/* ===== جنس الكلام =====
+   meWord: كلام موجّه لصاحب الحساب — بيتبع جنسه هو.
+   pWord: كلام عن الطرف التاني — بيتبع جنس الطرف التاني. */
+function meFemale(){ return !!(state.me && state.me.gender === 'female'); }
+function isFemaleP(p){ return !!(p && p.gender === 'female'); }
+function meWord(male, female){ return meFemale() ? female : male; }
+function pWord(p, male, female){ return isFemaleP(p) ? female : male; }
+
 function unreadTotal(){ return Object.values(state.chats).reduce((n,c) => n + (c.unread||0), 0); }
 function maritalList(){
   if(!REAL) return S.maritals;
@@ -1483,7 +1491,7 @@ function like(id){
       if(!state.chats[id]) state.chats[id] = { unread:0, msgs:[], since:Date.now() };
       ui.matchId = id; ui.profileId = null;
     } else {
-      toast('تم الإعجاب — لو عجبها هتعرف');
+      toast('تم الإعجاب — ' + pWord(p, 'لو عجبه هتعرف', 'لو عجبها هتعرف'));
     }
     save(); render();
     return;
@@ -1500,7 +1508,7 @@ function like(id){
         ui.matchId = id;
         render();
       } else {
-        toast('تم الإعجاب — لو عجبها هتعرف');
+        toast('تم الإعجاب — ' + pWord(p, 'لو عجبه هتعرف', 'لو عجبها هتعرف'));
       }
     })
     .catch(async e => {
@@ -1850,8 +1858,8 @@ function cardHTML(p, behind){
     '<img class="photo" src="' + img(p.photos[0]) + '"' + (pl && !locked ? ' style="filter:blur(10px) brightness(.92) saturate(1.05);transform:scale(1.08)"' : '') + '>' +
     (behind ? '' : '<button data-a="safety" data-id="' + p.id + '" aria-label="أمان" style="position:absolute;left:14px;top:14px;z-index:7;width:34px;height:34px;border-radius:11px;background:rgba(10,12,16,.6);border:1px solid rgba(255,255,255,.16);color:#fff;font-size:17px;line-height:1;cursor:pointer;display:flex;align-items:center;justify-content:center">⋯</button>') +
     '<div class="scrim"></div>' +
-    (locked ? '<div class="lockwrap"><div class="lockpill"><span class="ic">' + I.lock + '</span><span class="t">صورها مقفولة</span><span class="s">بتتفتح بعد الماتش</span></div></div>' : '') +
-    '<div class="top-badges"><div>' + (p.online ? '<span class="pill"><i class="dot"></i> متصلة الآن</span>' : '') + '</div>' +
+    (locked ? '<div class="lockwrap"><div class="lockpill"><span class="ic">' + I.lock + '</span><span class="t">' + pWord(p, 'صوره مقفولة', 'صورها مقفولة') + '</span><span class="s">بتتفتح بعد الماتش</span></div></div>' : '') +
+    '<div class="top-badges"><div>' + (p.online ? '<span class="pill"><i class="dot"></i> ' + pWord(p, 'متصل الآن', 'متصلة الآن') + '</span>' : '') + '</div>' +
       (locked ? '<span class="pill gold">' + I.lock.replace('class="icon"','class="icon" style="width:13px;height:13px"') + ' خاصة</span>' : '') +
       (pl ? '<span class="pill gold">★ بريميوم</span>' : '') + '</div>' +
     '<div class="info">' +
@@ -1913,8 +1921,8 @@ function vProfileSheet(p){
     '</div>' +
     '<div class="scroll">' +
       '<h2><span>' + esc(p.name) + '</span>' + (p.age ? '<span class="age">' + p.age + '</span>' : '') + (p.verified ? '<span class="v" style="width:17px;height:17px;color:#E9BC77;align-self:center">' + I.check + '</span>' : '') + '</h2>' +
-      '<div class="sub">' + I.pin.replace('class="icon"','class="icon" style="width:13px;height:13px"') + metaLine(p) + (p.online ? ' · <span style="color:#7BD3AC">متصلة الآن</span>' : '') + '</div>' +
-      (p.bio ? '<div class="sec"><div class="st">عنها</div><div class="tx">' + esc(p.bio) + '</div></div>' : '') +
+      '<div class="sub">' + I.pin.replace('class="icon"','class="icon" style="width:13px;height:13px"') + metaLine(p) + (p.online ? ' · <span style="color:#7BD3AC">' + pWord(p, 'متصل الآن', 'متصلة الآن') + '</span>' : '') + '</div>' +
+      (p.bio ? '<div class="sec"><div class="st">' + pWord(p, 'عنه', 'عنها') + '</div><div class="tx">' + esc(p.bio) + '</div></div>' : '') +
       ((p.interests || []).length
         ? '<div class="sec"><div class="st">بيهتم بـ</div><div class="tags" style="flex-wrap:wrap">' +
             p.interests.map(function(v){ return '<span class="tag">' + esc(v) + '</span>'; }).join('') + '</div></div>'
@@ -1926,12 +1934,12 @@ function vProfileSheet(p){
         '<div class="attr"><span class="ic">' + I.ring + '</span><div><div class="k">الحالة</div><div class="v">' + esc(p.marital || '—') + '</div></div></div>' +
         '<div class="attr"><span class="ic">' + I.heart + '</span><div><div class="k">بتدور على</div><div class="v">' + esc(p.looking || '—') + '</div></div></div>' +
       '</div></div>' +
-      (pl ? '<div class="locknote"><span class="ic" style="color:#E9BC77">' + I.spark + '</span><span class="t">' + esc(p.name) + ' عندها حساب بريميوم. عشان تعمل لايك وتشوف الصور، فعّل بريميوم إنت كمان.</span></div>' : '') +
+      (pl ? '<div class="locknote"><span class="ic" style="color:#E9BC77">' + I.spark + '</span><span class="t">' + esc(p.name) + ' ' + pWord(p, 'عنده حساب بريميوم', 'عندها حساب بريميوم') + '. عشان تعمل لايك وتشوف الصور، فعّل بريميوم إنت كمان.</span></div>' : '') +
       '<div class="sec"><div class="st">الأمان</div><div style="display:flex;gap:10px">' +
         '<button class="btn ghost sm" data-a="safety" data-id="' + p.id + '" style="flex:1">حظر</button>' +
         '<button class="btn ghost sm" data-a="safety" data-id="' + p.id + '" data-m="report" style="flex:1">إبلاغ</button>' +
       '</div></div>' +
-      '<div class="sec"><div class="st">صورها ' + (locked ? '· مقفولة' : '') + '</div><div class="gal">' + gallery + '</div></div>' +
+      '<div class="sec"><div class="st">' + pWord(p, 'صوره ', 'صورها ') + (locked ? '· مقفولة' : '') + '</div><div class="gal">' + gallery + '</div></div>' +
       '<div style="height:8px"></div>' +
     '</div>' +
     (ui.profileFrom === 'chat'
@@ -1963,7 +1971,7 @@ function vPlansSheet(){
   return '<div class="modal" data-a="closeplanssheet-bg"><div class="panel">' +
     '<div class="grab"></div>' +
     '<h3 style="text-align:center">خلصت لايكات النهاردة</h3>' +
-    '<div class="hint2" style="text-align:center">الحد بيرجع بكرة الساعة ١٢ بالليل. لو مش عايز تستنى، فيه خطط بتزود اللايكات اليومية.</div>' +
+    '<div class="hint2" style="text-align:center">الحد بيرجع بكرة الساعة ١٢ بالليل. ' + meWord('لو مش عايز تستنى', 'لو مش عايزة تستني') + '، فيه خطط بتزود اللايكات اليومية.</div>' +
     PLAN_ORDER.map(id => {
       const pl = PLANS[id];
       return '<div class="mrow" data-a="planpay" data-v="' + id + '" style="cursor:pointer"><span class="ic" style="color:#E9BC77">' + I.spark + '</span><div><div class="t">' + pl.name + ' · ' + payPrice(pl) + ' جنيه' + (offerOn() && pl.anchor ? ' <s style="color:#6b7280;font-size:11px">' + pl.anchor + '</s>' : '') + '</div><div class="s">' + pl.likes + ' لايك في اليوم' + (pl.premium ? ' · بريميوم' : '') + (pl.boost ? ' · تعزيز' : '') + '</div></div><div class="end">' + I.chevL + '</div></div>';
@@ -2209,7 +2217,7 @@ function vLikes(){
     if(!prem){
       return '<div class="chatrow" data-a="premiumup" style="cursor:pointer">' +
         '<div class="av"><img src="' + img(p.photos[0]) + '" style="filter:blur(8px) brightness(.94)"></div>' +
-        '<div class="mid">' + face + '<div class="lm">عمل لك لايك · اعمل ترقية عشان تشوفها</div></div>' +
+        '<div class="mid">' + face + '<div class="lm">عمل لك لايك · اعمل ترقية عشان ' + pWord(p, 'تشوفه', 'تشوفها') + '</div></div>' +
         '<div class="rt"><span class="pill gold" style="font-size:11px">★</span></div></div>';
     }
     return '<div class="chatrow" data-a="openliker" data-id="' + id + '">' +
@@ -2254,7 +2262,7 @@ function vSafety(){
   return '<div class="modal" data-a="closesafety-bg"><div class="panel">' +
     '<div class="grab"></div>' +
     '<h3>أمان</h3>' +
-    '<div class="hint2">' + (p ? 'إيه اللي عايز تعمله مع ' + name + '؟' : 'اختار إجراء.') + '</div>' +
+    '<div class="hint2">' + (p ? meWord('إيه اللي عايز تعمله مع ', 'إيه اللي عايزة تعمله مع ') + name + '؟' : 'اختار إجراء.') + '</div>' +
     '<div class="mrow" data-a="blocknow" data-id="' + (p ? p.id : '') + '" style="cursor:pointer"><span class="ic" style="color:#E68C7C">' + I.lock + '</span><div><div class="t" style="color:#E68C7C">حظر</div><div class="s">يختفي من التصفح وماتشزك، والشات بيتقفل. مفيش رجوع.</div></div><div class="end">' + I.chevL + '</div></div>' +
     '<div class="mrow" data-a="reportnow" data-id="' + (p ? p.id : '') + '" style="cursor:pointer"><span class="ic" style="color:#E9BC77">' + I.shield + '</span><div><div class="t">إبلاغ</div><div class="s">اختار سبب، والبروفايل يتشال من عندك.</div></div><div class="end">' + I.chevL + '</div></div>' +
     '<button class="btn ghost sm" data-a="closesafety" style="margin-top:12px;width:100%">إلغاء</button>' +
@@ -2301,7 +2309,7 @@ function vMatch(p){
       '<div class="av a"><img src="' + mePhoto + '"></div></div>' +
     '<div class="word">ماتش</div>' +
     '<div class="t">إنت و' + esc(p.name) + ' عجبتوا بعض</div>' +
-    '<div class="s">' + (p.privatePhotos ? 'صورها اتفتحت لك، وبقيتوا تقدرا تتكلموا.' : 'تقدرا تتكلموا دلوقتي.') + ' خد الخطوة الأولى، أول رسالة بتفرق.</div>' +
+    '<div class="s">' + (p.privatePhotos ? pWord(p, 'صوره اتفتحت لك', 'صورها اتفتحت لك') + '، وبقيتوا تقدرا تتكلموا.' : 'تقدرا تتكلموا دلوقتي.') + ' ' + meWord('خد', 'خدي') + ' الخطوة الأولى، أول رسالة بتفرق.</div>' +
     '<div class="btns"><button class="btn" data-a="tomatch">ابعت أول رسالة</button>' +
       '<button class="btn ghost" data-a="keepbrowse">كمّل تصفح</button></div></div>';
 }
@@ -2324,7 +2332,7 @@ function lastMsg(id){
     const h = matchHoursLeft(id);
     const sd = chatSides(id);
     if(h != null) return { text:(c.msgs[c.msgs.length-1].from === 'me' ? 'إنت: ' : '') + c.msgs[c.msgs.length-1].text,
-      tm:'باقي ' + (h > 0 ? h + 'س' : 'أقل من ساعة') + (sd.them ? '' : ' · مستني ردها') };
+      tm:'باقي ' + (h > 0 ? h + 'س' : 'أقل من ساعة') + (sd.them ? '' : ' · مستني ' + pWord(byId(id), 'رده', 'ردها')) };
   }
   const m = c.msgs[c.msgs.length - 1];
   return { text:(m.from === 'me' ? 'إنت: ' : '') + m.text, tm:m.tm };
