@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- سكينة v40 — نسيت الباسورد + إلغاء الماتش + حماية الصور + فلتر لايكات الجنس التاني + إشعارات + إيقاف حساب + إعدادات + ١٨ سنة + حذف الحساب + سياسة الخصوصية -->
+<!-- سكينة v43 — نسيت الباسورد + إلغاء الماتش + حماية الصور + فلتر لايكات الجنس التاني + إشعارات + إيقاف حساب + إعدادات + ١٨ سنة + حذف الحساب + سياسة الخصوصية -->
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8">
@@ -199,6 +199,9 @@ select.input{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w
 .sheet .hero .dots i.on{background:#fff}
 .sheet .scroll{flex:1;overflow-y:auto;margin-top:-30px;position:relative;z-index:2;padding:0 18px 12px}
 .sheet .scroll::-webkit-scrollbar{display:none}
+/* أي شاشة كاملة فيها .scroll لازم تتسكرول — كان ناقص فصفحة الاشتراك كانت بتتقص */
+.screen > .scroll{flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;position:relative;z-index:2}
+.screen > .scroll::-webkit-scrollbar{display:none}
 .sheet h2{font-size:27px;font-weight:900;letter-spacing:-.5px;display:flex;align-items:baseline;gap:8px}
 .sheet h2 .age{font-size:22px;font-weight:700;color:#E4DFD4}
 .sheet .sub{color:var(--dim);font-size:13.5px;font-weight:600;margin-top:4px;display:flex;align-items:center;gap:6px}
@@ -1000,7 +1003,7 @@ const DEF = () => ({
   me: { name:'', age:'', city:'الإسكندرية', country:'EG', bio:'', photos:[], interests:[], prayer:'محافظ على الصلوات', marital:'أعزب', looking:'جواز', gender:'male', privatePhotos:true, showDistance:true, premium:false, adult:false },
   liked: [], passed: [], passAt: {}, matched: [], chats: {}, people: {}, geo:null, likesRaw: [],
   blocks: [], blockedBy: [], reported: [], likesMe: [], sub: null, req: null,
-  filters: { minAge:20, maxAge:35, country:'الكل', prayer:'الكل' }
+  filters: { minAge:20, maxAge:35, country:'الكل', prayer:'الكل', marital:'الكل' }
 });
 
 let state = DEF();
@@ -1015,7 +1018,11 @@ function load(){
     const raw = localStorage.getItem(KEY);
     const st = raw ? Object.assign(DEF(), JSON.parse(raw)) : DEF();
     if(!st.geo){ try { const g = localStorage.getItem('sakina.geo.v1'); if(g) st.geo = JSON.parse(g); } catch(e){} }
-    if(st.filters){ st.filters.country = countryCode(st.filters.country); delete st.filters.dist; }
+    if(st.filters){
+      st.filters.country = countryCode(st.filters.country);
+      if(!st.filters.marital) st.filters.marital = 'الكل';
+      delete st.filters.dist;
+    }
     return st;
   } catch(e){}
   return DEF();
@@ -1143,13 +1150,22 @@ if('serviceWorker' in navigator && navigator.serviceWorker.addEventListener){
    pWord: كلام عن الطرف التاني — بيتبع جنس الطرف التاني. */
 function meFemale(){ return !!(state.me && state.me.gender === 'female'); }
 function isFemaleP(p){ return !!(p && p.gender === 'female'); }
+/* الحالة الاجتماعية بتتخزن بصيغة المؤنث/المذكر — بنحوّلها لخانة واحدة للفلتر */
+function maritalBucket(v){
+  const t = String(v || '');
+  if(/^عزباء?$/.test(t)) return 'أعزب';
+  if(/^مطلق/.test(t)) return 'مطلق';
+  if(/^أرمل|^ارمل/.test(t)) return 'أرمل';
+  if(/^متزوج/.test(t)) return 'متزوج';
+  return '';
+}
 function meWord(male, female){ return meFemale() ? female : male; }
 function pWord(p, male, female){ return isFemaleP(p) ? female : male; }
 
 function unreadTotal(){ return Object.values(state.chats).reduce((n,c) => n + (c.unread||0), 0); }
 function maritalList(){
   if(!REAL) return S.maritals;
-  return state.me.gender === 'female' ? ['عزباء','مطلقة','أرملة'] : ['أعزب','مطلق','أرمل'];
+  return state.me.gender === 'female' ? ['عزباء','مطلقة','أرملة','متزوجة'] : ['أعزب','مطلق','أرمل','متزوج'];
 }
 
 /* ============ deck ============ */
@@ -1187,12 +1203,14 @@ function deck(){
   const f = state.filters;
   const src = REAL ? Object.values(state.people || {}) : S.profiles;
   const cand = src.filter(p => p && p.id !== myId())
+    .filter(p => !p.support && p.id !== SUPPORT_ID)   /* حساب الدعم مش كارت في التصفح */
     .filter(p => !hiddenOrBlocked(p.id))
     .filter(p => state.liked.indexOf(p.id) < 0 && !passedRecently(p.id) && state.matched.indexOf(p.id) < 0)
     .filter(genderOk)
     .filter(p => !p.age || (p.age >= f.minAge && p.age <= f.maxAge))
     .filter(p => f.country === 'الكل' || countryCode(p.country || 'EG') === countryCode(f.country))
-    .filter(p => f.prayer === 'الكل' || p.prayer === f.prayer);
+    .filter(p => f.prayer === 'الكل' || p.prayer === f.prayer)
+    .filter(p => !f.marital || f.marital === 'الكل' || maritalBucket(p.marital) === f.marital);
   /* البروفايلات المعزّزة بتظهر الأول، والترتيب بيفضل ثابت بين الرندرات.
      قبل كده كان كل رندر بيرتّب الكروت من جديد (شكل الخلط كان بيتنفذ مرتين،
      مرة للمعزّزين ومرة للعاديين، والتانية كانت بترجع ترتب العاديين عشوائي)،
@@ -1504,6 +1522,16 @@ function validId(id){
 function isBlocked(id){ return state.blocks.indexOf(id) >= 0 || state.blockedBy.indexOf(id) >= 0; }
 function isHidden(id){ return state.reported.indexOf(id) >= 0; }
 function hiddenOrBlocked(id){ return isBlocked(id) || isHidden(id); }
+/* إلغاء الماتش متاح لأي ماتش حقيقي — من الشات المحمّل أو من قايمة الماتشز */
+function matchIdOf(id){
+  const c = state.chats && state.chats[id];
+  return (c && c.matchId) ? c.matchId : null;
+}
+function canUnmatch(id){
+  if(!id || isSupportChat(id)) return false;
+  return !!matchIdOf(id) || state.matched.indexOf(id) >= 0;
+}
+
 function likesMeIds(){
   const uid = myId();
   const out = [];
@@ -1514,6 +1542,8 @@ function likesMeIds(){
     if(!genderOk(lp)) return;
     /* اللايكات الحقيقية بس — البروفايلات التجريبية مش بتحسب */
     if(lp && lp.seeded) return;
+    /* حساب الدعم مش بيعمل لايك، ولو حصل مش بيظهر */
+    if(l.from_user === SUPPORT_ID || (lp && lp.support)) return;
     if(out.indexOf(l.from_user) < 0 && l.from_user !== uid) out.push(l.from_user);
   });
   return out.filter(id => !hiddenOrBlocked(id));
@@ -1571,7 +1601,9 @@ function doReport(id, reason){
 
 function like(id){
   if(!validId(id)) return;
+  if(id === SUPPORT_ID) return;
   const target = byId(id);
+  if(target && target.support) return;
   if(target && !genderOk(target)){
     toast('سكينة للتعارف بين الجنسين — اللايك ده مش متاح');
     return;
@@ -1716,7 +1748,7 @@ async function finishCreate(){
   ui.view = 'browse'; render(); toast('أهلاً بيك في سكينة');
 }
 /* ============ render ============ */
-const SCROLLERS = '.form,.sheet .scroll,.list,.msgs,.modal .panel';
+const SCROLLERS = '.form,.sheet .scroll,.screen > .scroll,.list,.msgs,.modal .panel';
 function render(){
   const app = $('#app');
   const typed = ($('#msginput') || {}).value;
@@ -1736,6 +1768,7 @@ function render(){
     case 'chats': html = vChats(); break;
     case 'chat': html = vThread(); break;
     case 'me': html = vMe(); break;
+    case 'privacy': html = vPrivacy(); break;
     case 'likes': html = vLikes(); break;
     case 'blocked': html = vBlocked(); break;
     case 'plans': html = vPlans(); break;
@@ -1927,7 +1960,7 @@ function vCreate(){
       '<div class="mrow" data-a="adult" style="cursor:pointer;margin-top:6px;border:1px solid ' + (me.adult ? 'rgba(123,211,172,.5)' : 'rgba(255,255,255,.12)') + '">' +
         '<span class="ic" style="background:' + (me.adult ? 'rgba(123,211,172,.16)' : 'rgba(255,255,255,.06)') + ';color:' + (me.adult ? '#7BD3AC' : '#9AA0AC') + '">' + (me.adult ? '✓' : '18+') + '</span>' +
         '<div><div class="t">أنا ١٨ سنة أو أكتر</div>' +
-        '<div class="s">وبوافق على <a href="./privacy.html" target="_blank" style="color:#E9BC77">سياسة الخصوصية</a></div></div></div>';
+        '<div class="s">وبوافق على <a href="#" data-a="privacy" style="color:#E9BC77">سياسة الخصوصية</a></div></div></div>';
   } else if(step === 1){
     const slots = [0,1,2].map(i => {
       const p = me.photos[i];
@@ -2091,7 +2124,11 @@ function vProfileSheet(p){
       '<div class="sec"><div class="st">الأمان</div><div style="display:flex;gap:10px">' +
         '<button class="btn ghost sm" data-a="safety" data-id="' + p.id + '" style="flex:1">حظر</button>' +
         '<button class="btn ghost sm" data-a="safety" data-id="' + p.id + '" data-m="report" style="flex:1">إبلاغ</button>' +
-      '</div></div>' +
+      '</div>' +
+      (canUnmatch(p.id)
+        ? '<button class="btn ghost sm" data-a="safety" data-id="' + p.id + '" data-m="unmatch" style="width:100%;margin-top:10px;color:#E68C7C">إلغاء الماتش</button>'
+        : '') +
+      '</div>' +
       '<div class="sec"><div class="st">' + pWord(p, 'صوره ', 'صورها ') + (locked ? '· مقفولة' : '') + '</div><div class="gal">' + gallery + '</div></div>' +
       '<div style="height:8px"></div>' +
     '</div>' +
@@ -2202,7 +2239,7 @@ function vPlans(){
   return '<div class="screen"><div class="glow"></div>' +
     '<div class="main-head safe-top"><div style="font-size:23px;font-weight:900">الاشتراك</div>' +
       '<button class="hbtn" data-a="closesheet2">' + I.chevL + '</button></div>' +
-    '<div class="scroll" style="padding:0 16px 90px">' +
+    '<div class="scroll" style="padding:0 16px 24px">' +
       '<div class="s" style="color:#98a0b0;font-size:13px;margin:4px 0 10px;line-height:1.9">خطتك دلوقتي: <b style="color:#E9BC77">' + esc(planLine()) + '</b><br>' +
         'كل اللايكات بترجع كل يوم الساعة ١٢ بالليل بتوقيت القاهرة.</div>' +
       '<div style="display:flex;gap:10px;padding:12px 14px;margin-bottom:12px;border-radius:16px;background:rgba(233,188,119,.08);border:1px solid rgba(233,188,119,.28)">' +
@@ -2448,9 +2485,11 @@ function vSafety(){
     '<div class="hint2">' + (p ? meWord('إيه اللي عايز تعمله مع ', 'إيه اللي عايزة تعمله مع ') + name + '؟' : 'اختار إجراء.') + '</div>' +
     '<div class="mrow" data-a="blocknow" data-id="' + (p ? p.id : '') + '" style="cursor:pointer"><span class="ic" style="color:#E68C7C">' + I.lock + '</span><div><div class="t" style="color:#E68C7C">حظر</div><div class="s">يختفي من التصفح وماتشزك، والشات بيتقفل. مفيش رجوع.</div></div><div class="end">' + I.chevL + '</div></div>' +
     '<div class="mrow" data-a="reportnow" data-id="' + (p ? p.id : '') + '" style="cursor:pointer"><span class="ic" style="color:#E9BC77">' + I.shield + '</span><div><div class="t">إبلاغ</div><div class="s">اختار سبب، والبروفايل يتشال من عندك.</div></div><div class="end">' + I.chevL + '</div></div>' +
-    (p && state.matched.indexOf(p.id) >= 0 && !isSupportChat(p.id)
+    (p && canUnmatch(p.id)
       ? '<div class="mrow" data-a="askunmatch" data-id="' + p.id + '" style="cursor:pointer"><span class="ic" style="color:#E68C7C">' + I.x + '</span><div><div class="t" style="color:#E68C7C">إلغاء الماتش</div><div class="s">المحادثة والرسايل تتشال للطرفين، ومش هتشوفوا بعض تاني.</div></div><div class="end">' + I.chevL + '</div></div>'
-      : '') +
+      : (p && isSupportChat(p.id)
+          ? '<div class="hint2" style="line-height:1.9">ده حساب الدعم الرسمي — مفيش إلغاء ماتش هنا. تقدر تعمله حظر لو مش عايز المحادثة.</div>'
+          : '')) +
     '<button class="btn ghost sm" data-a="closesafety" style="margin-top:12px;width:100%">إلغاء</button>' +
     '</div></div>';
 }
@@ -2475,6 +2514,8 @@ function vFilters(){
         '<option value="الكل"' + (countryCode(f.country) === 'الكل' ? ' selected' : '') + '>الكل</option>' +
         COUNTRIES.map(c => '<option value="' + c[0] + '"' + (countryCode(f.country) === c[0] ? ' selected' : '') + '>' + c[1] + '</option>').join('') +
       '</select></div>' +
+    '<div class="fgroup"><div class="fl"><span>الحالة الاجتماعية</span></div><div class="chips">' +
+      ['الكل','أعزب','مطلق','أرمل','متزوج'].map(v => '<button class="chip ' + ((f.marital || 'الكل') === v ? 'on' : '') + '" data-a="fmarital" data-v="' + v + '">' + v + '</button>').join('') + '</div></div>' +
     '<div class="fgroup"><div class="fl"><span>الصلاة</span></div><div class="chips">' +
       ['الكل'].concat(S.prayers).map(v => '<button class="chip ' + (f.prayer === v ? 'on' : '') + '" data-a="fprayer" data-v="' + v + '">' + v + '</button>').join('') + '</div></div>' +
     '<div style="display:flex;gap:10px;margin-top:22px">' +
@@ -2599,6 +2640,43 @@ function paintThread(id, scroll){
 }
 
 /* ============ me ============ */
+function vPrivacy(){
+  const H = t => '<div class="st" style="margin:18px 0 6px;font-size:14px;font-weight:800;color:#EDEFF5">' + t + '</div>';
+  const P = t => '<div style="color:#B9BCC6;font-size:13.5px;line-height:2">' + t + '</div>';
+  return '<div class="screen"><div class="glow"></div>' +
+    '<div class="topbar"><button class="back" data-a="tab" data-v="me">' + I.chev + '</button>' +
+      '<div class="ttl">سياسة الخصوصية</div></div>' +
+    '<div class="form" style="padding-bottom:24px">' +
+      '<div class="h-title">إيه اللي بنحفظه ومين بيشوفه</div>' +
+      '<div class="h-sub">سكينة · آخر تحديث: ٢٨ ديسمبر ٢٠٢٦</div>' +
+      P('سكينة تطبيق تعارف بغرض الجواز. الصفحة دي بتقول بالظبط إيه اللي بنحفظه، ومين يقدر يشوفه، وإزاي تشيله. مفيش كلام عام — كل بند بيوصف اللي التطبيق بيعمله فعلًا.') +
+      H('١) بيانات بنحفظها عنك') +
+      P('• <b>الحساب:</b> البريد الإلكتروني وكلمة السر (مشفّرة عند مزوّد الدخول، إحنا مش بنشوف كلمة السر).<br>' +
+        '• <b>البروفايل:</b> الاسم، السن، النوع، المدينة والبلد، النبذة، الصور، والتفضيلات (الصلاة، الحالة الاجتماعية، بتدوّر على إيه).<br>' +
+        '• <b>النشاط:</b> الإعجابات والرفض، الماتشات، الرسايل، ووقت آخر قراءة لكل محادثة (عشان نعلّم «مقروء»).<br>' +
+        '• <b>الحظر والبلاغات:</b> مين حظر مين، والبلاغات والنسخة اللي بتتبعت مع البلاغ.<br>' +
+        '• <b>الإشعارات:</b> معرّف جهاز مشفّر عشان نقدر نبعتلك إشعار. مش بنحفظ موقعك ولا سجل تصفح.<br>' +
+        '• <b>الاشتراك:</b> لو طلبت خطة مدفوعة، بنحفظ الخطة وحالة الطلب والاسم ورقم الموبايل اللي كتبته.') +
+      P('إحنا مش بنجمع جهات الاتصال، ولا الرسايل النصية (SMS)، ولا صور المعرض غير اللي إنت رفعتها بنفسك، ولا بنستخدم إعلانات أو تتبّع من طرف تالت.') +
+      H('٢) مين يقدر يشوف إيه') +
+      P('• <b>بروفايلك:</b> بيشوفه أي مستخدم مسجّل داخل، زي أي تطبيق تعارف. الصور ممكن تخليها «مقفولة» فتظهر بس لماتش.<br>' +
+        '• <b>رسايلك:</b> بيشوفها إنت والطرف التاني في المحادثة بس — مضمون على مستوى قاعدة البيانات نفسها.<br>' +
+        '• <b>الإدارة:</b> بتشوف بيانات الحسابات والنشاط (مين كلّم مين وامتى وكام رسالة) من غير نص الرسايل. النص بيتفتح بس في حالة بلاغ.') +
+      P('مفيش بيع أو مشاركة لبياناتك مع أي طرف تالت لأغراض تسويقية.') +
+      H('٣) فين بتتخزن') +
+      P('البيانات متخزنة عند Supabase (قاعدة بيانات وستوريدج)، والصفحة مستضافة على GitHub Pages. الاتصال كله مشفّر (HTTPS).') +
+      H('٤) مدة الاحتفاظ وحذف الحساب') +
+      P('بنحفظ بياناتك طول ما حسابك موجود. لما تحذف حسابك بتتشال فورًا وبشكل نهائي: الحساب، البروفايل والصور، الرسايل، الماتشات، الإعجابات، الحظر، اشتراك الإشعارات، وأي بلاغ إنت طرف فيه.') +
+      H('٥) السن') +
+      P('التطبيق لـ ١٨ سنة أو أكتر. بنسألك تأكيد عند التسجيل، والسن أقل من ١٨ مرفوض في التطبيق وفي قاعدة البيانات نفسها.') +
+      H('٦) حقوقك') +
+      P('• تعديل بياناتك في أي وقت من «تعديل البروفايل».<br>• حذف حسابك بالكامل من جوه التطبيق.<br>• السؤال عن بياناتك أو طلب نسخة منها.') +
+      H('٧) التواصل') +
+      P('لأي سؤال عن الخصوصية أو طلب يتعلق ببياناتك، كلّمنا من جوه التطبيق من حساب الدعم.') +
+      '<div style="margin-top:18px;color:#6B6E7A;font-size:12px;line-height:1.9">استخدامك للتطبيق معناه إنك فهمت السياسة دي ووافقت عليها.</div>' +
+    '</div></div>';
+}
+
 function vMe(){
   const me = state.me;
   const email = REAL && SB.session && SB.session.user ? (SB.session.user.email || '') : '';
@@ -2626,16 +2704,19 @@ function vMe(){
         '<div class="mrow" data-a="plans"><span class="ic" style="color:#E9BC77">' + I.spark + '</span><div><div class="t">الاشتراك</div><div class="s">' + esc(planLine()) + '</div></div><div class="end">' + (isPremium() ? '<span class="pill gold">★ بريميوم</span>' : I.chevL) + '</div></div>' +
         '<div class="mrow" data-a="toggle" data-k="privatePhotos"><span class="ic">' + I.lock + '</span><div><div class="t">صوري مقفولة</div><div class="s">بتتفتح بعد الماتش</div></div><div class="end"><div class="sw ' + (me.privatePhotos ? 'on' : '') + '" style="pointer-events:none"><i></i></div></div></div>' +
         '<div class="mrow" data-a="toggle" data-k="showDistance"><span class="ic">' + I.pin + '</span><div><div class="t">إظهار المسافة</div><div class="s">المسافة التقريبية بس</div></div><div class="end"><div class="sw ' + (me.showDistance ? 'on' : '') + '" style="pointer-events:none"><i></i></div></div></div>' +
-        '<div class="mrow" data-a="pushtoggle"><span class="ic" style="color:#E9BC77">' + I.spark + '</span><div><div class="t">الإشعارات</div><div class="s">' +
-          (!pushSupported() ? 'محتاجة التطبيق يفتح من اللينك الجديد' :
-           (Notification.permission === 'denied' ? 'مقفولة من إعدادات المتصفح' :
-            (ui.pushOn ? 'شغالة — هتوصلك حتى لو التطبيق مقفول' : 'مقفولة — دوس لتفعيلها'))) + '</div></div>' +
-          '<div class="end"><div class="sw ' + (ui.pushOn ? 'on' : '') + '" style="pointer-events:none"><i></i></div></div></div>' +
-        (ui.pushOn ? '<div class="mrow" data-a="pushtest"><span class="ic">' + I.send + '</span><div><div class="t">ابعت إشعار تجريبي</div><div class="s">عشان تتأكد إنه بيوصلك</div></div><div class="end">' + I.chevL + '</div></div>' : '') +
+        (inNativeApp()
+          ? '<div class="mrow" data-a="pushnative"><span class="ic" style="color:#E9BC77">' + I.spark + '</span><div><div class="t">الإشعارات</div><div class="s">شغالة — إشعارات التطبيق. لو مش واصلة، اسمح بها من إعدادات الموبايل</div></div><div class="end"><div class="sw on" style="pointer-events:none"><i></i></div></div></div>'
+          : '<div class="mrow" data-a="pushtoggle"><span class="ic" style="color:#E9BC77">' + I.spark + '</span><div><div class="t">الإشعارات</div><div class="s">' +
+              (!pushSupported() ? 'المتصفح ده مش بيدعم الإشعارات — نزّل التطبيق عشان توصلك' :
+               (Notification.permission === 'denied' ? 'مقفولة من إعدادات المتصفح' :
+                (ui.pushOn ? 'شغالة — هتوصلك حتى لو التطبيق مقفول' : 'مقفولة — دوس لتفعيلها'))) + '</div></div>' +
+              '<div class="end"><div class="sw ' + (ui.pushOn ? 'on' : '') + '" style="pointer-events:none"><i></i></div></div></div>' +
+            (ui.pushOn ? '<div class="mrow" data-a="pushtest"><span class="ic">' + I.send + '</span><div><div class="t">ابعت إشعار تجريبي</div><div class="s">عشان تتأكد إنه بيوصلك</div></div><div class="end">' + I.chevL + '</div></div>' : '')) +
         '<div class="mrow" data-a="filters"><span class="ic">' + I.filter + '</span><div><div class="t">الفلتر</div><div class="s">' + state.filters.minAge + '–' + state.filters.maxAge + ' سنة</div></div><div class="end">' + I.chevL + '</div></div>' +
         '<div class="mrow" data-a="editme"><span class="ic">' + I.user + '</span><div><div class="t">تعديل البروفايل</div><div class="s">الصور، النبذة، التفاصيل</div></div><div class="end">' + I.chevL + '</div></div>' +
         legalRows +
         outRow +
+        '<div style="text-align:center;color:#4E5260;font-size:11px;margin:14px 0 4px">نسخة الصفحة v43</div>' +
       '</div><div style="height:10px"></div></div>' + tabs('me') + '</div>';
 }
 /* ============ صور: بديل مؤقت لو الصورة مش راضية تتحمّل ============ */
@@ -2847,7 +2928,7 @@ document.addEventListener('click', function(e){
       render(); break;
     case 'signout': if(!ui.busy) doSignOut(); break;
     case 'adult': state.me.adult = !state.me.adult; save(); render(); break;
-    case 'privacy': try{ window.open('./privacy.html', '_blank'); }catch(e){} break;
+    case 'privacy': ui.view = 'privacy'; render(); break;
     case 'askdelacc': ui.delAccount = true; render(); break;
     case 'closedel': ui.delAccount = false; render(); break;
     case 'closedel-bg': if(e.target.classList.contains('modal')){ ui.delAccount = false; render(); } break;
@@ -2899,7 +2980,11 @@ document.addEventListener('click', function(e){
     case 'like': like(d.id); break;
     case 'premiumup': activatePremiumDemo(); break;
     case 'closepremium': ui.premiumPrompt = false; ui.premiumId = null; render(); break;
-    case 'safety': if(!validId(d.id)) break; ui.safetyId = d.id; ui.safetyMode = (d.m === 'report' ? 'report' : 'menu'); render(); break;
+    case 'safety':
+      if(!validId(d.id)) break;
+      ui.safetyId = d.id;
+      ui.safetyMode = (d.m === 'report' ? 'report' : d.m === 'unmatch' ? 'unmatch' : 'menu');
+      render(); break;
     case 'closesafety': ui.safetyId = null; ui.safetyMode = 'menu'; render(); break;
     case 'askunmatch': if(!validId(d.id)) break; ui.safetyMode = 'unmatch'; render(); break;
     case 'dounmatch': if(!validId(d.id)) break; doUnmatch(d.id); break;
@@ -2955,10 +3040,14 @@ document.addEventListener('click', function(e){
     case 'closefilters-bg': if(e.target.classList.contains('modal')){ ui.filters = false; render(); } break;
     case 'fmin': state.filters.minAge = +d.v; if(state.filters.maxAge < +d.v) state.filters.maxAge = +d.v; save(); render(); break;
     case 'fmax': state.filters.maxAge = +d.v; if(state.filters.minAge > +d.v) state.filters.minAge = +d.v; save(); render(); break;
+    case 'pushnative':
+      toast('إشعارات سكينة بتيجي من التطبيق نفسه. لو مش واصلة: إعدادات الموبايل → التطبيقات → سكينة → الإشعارات → اسمح بها.');
+      break;
     case 'pushtoggle': if(ui.pushOn) disablePush(); else enablePush(); break;
     case 'pushtest': notifyPush({ kind:'test' }).then(function(){ toast('اتبعت — استنى ثانية'); }); break;
     case 'geo': askGeo(); break;
     case 'fprayer': state.filters.prayer = d.v; save(); render(); break;
+    case 'fmarital': state.filters.marital = d.v; save(); render(); break;
     case 'freset': state.filters = DEF().filters; save(); render(); break;
     case 'fapply': ui.filters = false; render(); if(!deck().length) toast('مفيش نتايج — وسّع الفلتر'); break;
     case 'tab': go(d.v); break;
@@ -3114,6 +3203,7 @@ function b64ToU8(base64){
   for(let i=0;i<raw.length;i++) out[i] = raw.charCodeAt(i);
   return out;
 }
+function inNativeApp(){ try { return !!(window.SakinaNative); } catch(e){ return false; } }
 function pushSupported(){
   return !!(REAL && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window);
 }
