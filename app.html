@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- سكينة v30 — إشعارات + إيقاف حساب + إعدادات + ١٨ سنة + حذف الحساب + سياسة الخصوصية -->
+<!-- سكينة v31 — إشعارات + إيقاف حساب + إعدادات + ١٨ سنة + حذف الحساب + سياسة الخصوصية -->
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8">
@@ -973,6 +973,85 @@ function isSupportChat(id){
   const p = byId(id);
   return !!(p && p.support);
 }
+/* ===== فتح محادثة معيّنة من الإشعار =====
+   التارجت بيوصل بثلاث طرق:
+   ١) ?m=<match id> في اللينك (الطريقة الأساسية)
+   ٢) ?c=<user id> لو اللينك جاي بمعرّف الشخص
+   ٣) سجل مؤقت في الكاش بيكتبه الـ service worker وقت الضغط على الإشعار
+      (لما النظام يفتح التطبيق بنفسه من غير اللينك — WebAPK / TWA) */
+const TAP_CACHE = 'sakina-tap';
+const TAP_KEY = '/sakina-tap/last';
+let pendingTap = null;
+
+function otherFromTarget(m, c){
+  if(c) return c;
+  if(!m) return null;
+  let other = null;
+  Object.keys(state.chats || {}).forEach(function(k){
+    const ch = state.chats[k];
+    if(ch && ch.matchId && String(ch.matchId) === String(m)) other = k;
+  });
+  return other;
+}
+function openNewestUnread(){
+  const ids = Object.keys(state.chats || {}).filter(function(id){
+    return state.chats[id] && state.chats[id].unread > 0;
+  });
+  if(!ids.length) return false;
+  const at = function(id){
+    const ms = state.chats[id].msgs || [];
+    return ms.length ? new Date(ms[ms.length - 1].at).getTime() : 0;
+  };
+  ids.sort(function(a, b){ return at(b) - at(a); });
+  ui.profileId = null; ui.profileFrom = null; ui.matchId = null;
+  ui.chatId = ids[0]; ui.view = 'chat'; render();
+  return true;
+}
+function openChatTarget(t){
+  if(!t) return false;
+  const other = otherFromTarget(t.m, t.c);
+  if(!other || !byId(other)){ pendingTap = t; return false; }
+  pendingTap = null;
+  ui.profileId = null; ui.profileFrom = null; ui.matchId = null;
+  ui.chatId = other; ui.view = 'chat'; render();
+  return true;
+}
+async function readTapRecord(){
+  try{
+    if(!('caches' in window)) return null;
+    const cache = await caches.open(TAP_CACHE);
+    const res = await cache.match(TAP_KEY);
+    if(!res) return null;
+    const j = await res.json().catch(function(){ return null; });
+    try{ await cache.delete(TAP_KEY); }catch(e){}
+    if(!j || !j.ts || (Date.now() - j.ts) > 180000) return null;
+    return j;
+  }catch(e){ return null; }
+}
+async function openFromTap(){
+  let t = null;
+  try{
+    const q = new URLSearchParams((location.search || '').replace(/^\?/, '') + '&' +
+      (location.hash || '').replace(/^#/, ''));
+    const m = q.get('m'), c = q.get('c') || q.get('chat');
+    if(m || c) t = { m: m || null, c: c || null };
+  }catch(e){}
+  const rec = await readTapRecord();
+  if(!t && rec) t = rec;
+  if(!t) return false;
+  if(openChatTarget(t)) return true;
+  if(t.tag && /^admin-/.test(t.tag) && openNewestUnread()) return true;
+  return false;
+}
+if('serviceWorker' in navigator && navigator.serviceWorker.addEventListener){
+  navigator.serviceWorker.addEventListener('message', function(e){
+    const d = (e && e.data) || {};
+    if(d.type !== 'sakina-open') return;
+    const t = { m: d.m || null, c: d.c || null, tag: d.tag || '' };
+    if(!openChatTarget(t) && t.tag && /^admin-/.test(t.tag)) openNewestUnread();
+  });
+}
+
 function unreadTotal(){ return Object.values(state.chats).reduce((n,c) => n + (c.unread||0), 0); }
 function maritalList(){
   if(!REAL) return S.maritals;
@@ -1227,6 +1306,7 @@ async function syncAll(opts){
       applyData(d);
     }
     await resolvePhotos();
+    if(pendingTap && openChatTarget(pendingTap)) return;
     const sig = sigOf();
     const changed = sig !== db.lastSig;
     db.lastSig = sig;
@@ -2285,7 +2365,8 @@ async function afterAuth(){
     state.me = meToState(me);
     state.onboarded = true;
     await syncAll({ force: true });
-    ui.view = 'browse'; render();
+    const fromTap2 = await openFromTap();
+    ui.view = fromTap2 ? 'chat' : 'browse'; render();
     startPolling();
   } else {
     ui.view = 'create'; ui.step = 0; render();
@@ -2690,7 +2771,16 @@ async function bootReal(){
         } catch(e){}
       }
       await syncAll({ force: true });
-      ui.view = 'browse'; render();
+      const fromTap = await openFromTap();
+      ui.view = fromTap ? 'chat' : 'browse'; render();
+      /* لو النظام فتح التطبيق لوحده، الـ service worker ممكن يكتب التارجت
+         بعد الإقلاع بلحظة — بنحاول تاني مرة واحدة. */
+      if(!fromTap){
+        setTimeout(function(){
+          if(ui.view !== 'browse' || pendingTap) return;
+          readTapRecord().then(function(t){ if(t) openChatTarget(t); });
+        }, 1400);
+      }
       startPolling();
     } else {
       ui.view = 'create'; ui.step = 0; render();
