@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- سكينة v43 — نسيت الباسورد + إلغاء الماتش + حماية الصور + فلتر لايكات الجنس التاني + إشعارات + إيقاف حساب + إعدادات + ١٨ سنة + حذف الحساب + سياسة الخصوصية -->
+<!-- سكينة v44 — نسيت الباسورد + إلغاء الماتش + حماية الصور + فلتر لايكات الجنس التاني + إشعارات + إيقاف حساب + إعدادات + ١٨ سنة + حذف الحساب + سياسة الخصوصية -->
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8">
@@ -162,7 +162,7 @@ select.input{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w
 .tag.g{background:rgba(233,188,119,.12);border-color:rgba(233,188,119,.26);color:#EDC88E}
 .pcard .opencue{position:absolute;bottom:12px;left:12px;color:rgba(255,255,255,.5);font-size:11px;font-weight:600}
 /* locked photos */
-.locked img.photo{filter:blur(10px) saturate(1.02) brightness(.92);transform:scale(1.08)}
+.locked img.photo{filter:blur(7px) saturate(1.02) brightness(.92);transform:scale(1.08)}
 .lockwrap{position:absolute;inset:0;display:grid;place-items:center;z-index:2}
 .lockpill{display:flex;flex-direction:column;align-items:center;gap:8px;padding:16px 20px;border-radius:18px;background:rgba(10,11,16,.62);border:1px solid rgba(255,255,255,.16);backdrop-filter:blur(14px);text-align:center}
 .lockpill .ic{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;background:rgba(233,188,119,.16);color:var(--gold)}
@@ -216,7 +216,7 @@ select.input{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w
 .gal{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .gal .gi{aspect-ratio:1/1.18;border-radius:14px;overflow:hidden;position:relative;background:var(--card);border:1px solid var(--line)}
 .gal .gi img{width:100%;height:100%;object-fit:cover}
-.gal .gi.locked img{filter:blur(9px) brightness(.92)}
+.gal .gi.locked img{filter:blur(6px) brightness(.92)}
 .gal .gi .lk{position:absolute;inset:0;display:grid;place-items:center;color:var(--gold)}
 .bottombar{padding:10px 16px max(14px,env(safe-area-inset-bottom));display:flex;gap:10px;background:linear-gradient(to top,var(--bg) 60%,rgba(7,8,11,0));border-top:0}
 .bottombar .btn{flex:1}
@@ -1199,6 +1199,15 @@ function shuffleDeck(cand){
   deckOrder.forEach((id, i) => { pos[id] = i; });
   return cand.slice().sort((a, b) => pos[a.id] - pos[b.id]);
 }
+/* خلط الكروت: كل فتح للتطبيق بيدي ترتيب مختلف أصلاً، وده زرار يخلط على الطلب
+   من غير ما يغيّر الكارت اللي قدام المستخدم لوحده. */
+function reshuffleDeck(){
+  deckCache = { sig: '', ids: [] };
+  lastPassed = null;
+  render();
+  toast('اتخلطت — نفس الكروت بترتيب جديد');
+}
+
 function deck(){
   const f = state.filters;
   const src = REAL ? Object.values(state.people || {}) : S.profiles;
@@ -1451,6 +1460,16 @@ function startPolling(){
   if(!REAL || pollT) return;
   pollT = setInterval(() => { if(document.hidden) return; syncAll(); }, 3000);
   document.addEventListener('visibilitychange', () => { if(!document.hidden) syncAll(); });
+  /* لو رجع للتطبيق بعد غياب ١٠ دقايق أو أكتر، الكروت تتخلط من جديد */
+  let awayAt = 0;
+  document.addEventListener('visibilitychange', function(){
+    if(document.hidden){ awayAt = Date.now(); return; }
+    if(awayAt && Date.now() - awayAt > 10 * 60 * 1000){
+      deckCache = { sig: '', ids: [] };
+      if(ui.view === 'browse') render();
+    }
+    awayAt = 0;
+  });
 }
 
 /* ============ actions ============ */
@@ -2076,6 +2095,9 @@ function vBrowse(){
         '<button class="hbtn" data-a="likes" style="position:relative">' + I.heartFill +
           (likesMeIds().length ? '<i style="position:absolute;top:-4px;left:-4px;background:#E9BC77;color:#1a1206;font-style:normal;font-size:10px;font-weight:800;border-radius:9px;min-width:17px;height:17px;display:flex;align-items:center;justify-content:center;padding:0 4px">' + likesMeIds().length + '</i>' : '') +
         '</button>' +
+        '<button class="hbtn" data-a="shuffle" aria-label="خلط الكروت" title="خلط الكروت">' +
+          '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M16 3h5v5"/><path d="M4 20 21 3"/><path d="M21 16v5h-5"/><path d="M15 15l6 6"/><path d="M4 4l5 5"/></svg>' +
+        '</button>' +
         '<button class="hbtn" data-a="filters">' + I.filter + '</button></div></div>' +
     '<div class="deck" id="deck">' + deckHTML + '</div>' +
     '<div class="actions">' +
@@ -2097,7 +2119,7 @@ function vProfileSheet(p){
     '<div class="gi ' + (locked && i > 0 ? 'locked' : '') + '"><img src="' + img(k) + '"' + (pl && !locked ? ' style="filter:blur(10px) brightness(.94)"' : '') + '>' +
     (locked && i > 0 ? '<div class="lk">' + I.lock + '</div>' : '') + '</div>').join('');
   return '<div class="sheet">' +
-    '<div class="hero"><img src="' + img(photos[0]) + '" ' + (locked ? 'style="filter:blur(10px) brightness(.94) saturate(1.02);transform:scale(1.08)"' : (pl ? 'style="filter:blur(10px) brightness(.94);transform:scale(1.08)"' : '')) + '>' +
+    '<div class="hero"><img src="' + img(photos[0]) + '" ' + (locked ? 'style="filter:blur(7px) brightness(.94) saturate(1.02);transform:scale(1.08)"' : (pl ? 'style="filter:blur(10px) brightness(.94);transform:scale(1.08)"' : '')) + '>' +
       '<div class="scrim"></div>' +
       '<div class="dots">' + photos.map((_, i) => '<i class="' + (i === 0 ? 'on' : '') + '"></i>').join('') + '</div>' +
       '<button class="back" data-a="closesheet">' + I.chev + '</button>' +
@@ -2413,7 +2435,7 @@ function vLikes(){
     const p = byId(id); if(!p) return '';
     const face = '<div class="nm2">' + esc(p.name) + (p.age ? ' · ' + p.age : '') + '</div>';
     const av = '<div class="av"><img src="' + img(p.photos[0]) + '"' +
-      (clear ? '' : ' style="filter:blur(9px) brightness(.92);transform:scale(1.1)"') + '>' +
+      (clear ? '' : ' style="filter:blur(6px) brightness(.92);transform:scale(1.1)"') + '>' +
       (clear ? '' : '<span style="position:absolute;inset:0;display:grid;place-items:center;color:#E9BC77">' +
         I.lock.replace('class="icon"','class="icon" style="width:16px;height:16px"') + '</span>') + '</div>';
     const sub = '<div class="lm">' + esc(p.city || '') + (p.city ? ' · ' : '') + 'عمل لك لايك</div>';
@@ -2716,7 +2738,7 @@ function vMe(){
         '<div class="mrow" data-a="editme"><span class="ic">' + I.user + '</span><div><div class="t">تعديل البروفايل</div><div class="s">الصور، النبذة، التفاصيل</div></div><div class="end">' + I.chevL + '</div></div>' +
         legalRows +
         outRow +
-        '<div style="text-align:center;color:#4E5260;font-size:11px;margin:14px 0 4px">نسخة الصفحة v43</div>' +
+        '<div style="text-align:center;color:#4E5260;font-size:11px;margin:14px 0 4px">نسخة الصفحة v45</div>' +
       '</div><div style="height:10px"></div></div>' + tabs('me') + '</div>';
 }
 /* ============ صور: بديل مؤقت لو الصورة مش راضية تتحمّل ============ */
@@ -3048,6 +3070,7 @@ document.addEventListener('click', function(e){
     case 'geo': askGeo(); break;
     case 'fprayer': state.filters.prayer = d.v; save(); render(); break;
     case 'fmarital': state.filters.marital = d.v; save(); render(); break;
+    case 'shuffle': reshuffleDeck(); break;
     case 'freset': state.filters = DEF().filters; save(); render(); break;
     case 'fapply': ui.filters = false; render(); if(!deck().length) toast('مفيش نتايج — وسّع الفلتر'); break;
     case 'tab': go(d.v); break;
