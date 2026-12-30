@@ -1199,15 +1199,6 @@ function shuffleDeck(cand){
   deckOrder.forEach((id, i) => { pos[id] = i; });
   return cand.slice().sort((a, b) => pos[a.id] - pos[b.id]);
 }
-/* خلط الكروت: كل فتح للتطبيق بيدي ترتيب مختلف أصلاً، وده زرار يخلط على الطلب
-   من غير ما يغيّر الكارت اللي قدام المستخدم لوحده. */
-function reshuffleDeck(){
-  deckCache = { sig: '', ids: [] };
-  lastPassed = null;
-  render();
-  toast('اتخلطت — نفس الكروت بترتيب جديد');
-}
-
 function deck(){
   const f = state.filters;
   const src = REAL ? Object.values(state.people || {}) : S.profiles;
@@ -1460,16 +1451,6 @@ function startPolling(){
   if(!REAL || pollT) return;
   pollT = setInterval(() => { if(document.hidden) return; syncAll(); }, 3000);
   document.addEventListener('visibilitychange', () => { if(!document.hidden) syncAll(); });
-  /* لو رجع للتطبيق بعد غياب ١٠ دقايق أو أكتر، الكروت تتخلط من جديد */
-  let awayAt = 0;
-  document.addEventListener('visibilitychange', function(){
-    if(document.hidden){ awayAt = Date.now(); return; }
-    if(awayAt && Date.now() - awayAt > 10 * 60 * 1000){
-      deckCache = { sig: '', ids: [] };
-      if(ui.view === 'browse') render();
-    }
-    awayAt = 0;
-  });
 }
 
 /* ============ actions ============ */
@@ -2094,9 +2075,6 @@ function vBrowse(){
           I.heartFill.replace('class="icon"','class="icon" style="width:12px;height:12px"') + ' ' + likesLeft() + '/' + dailyLimit() + (isPremium() ? ' ★' : '') + '</button>' +
         '<button class="hbtn" data-a="likes" style="position:relative">' + I.heartFill +
           (likesMeIds().length ? '<i style="position:absolute;top:-4px;left:-4px;background:#E9BC77;color:#1a1206;font-style:normal;font-size:10px;font-weight:800;border-radius:9px;min-width:17px;height:17px;display:flex;align-items:center;justify-content:center;padding:0 4px">' + likesMeIds().length + '</i>' : '') +
-        '</button>' +
-        '<button class="hbtn" data-a="shuffle" aria-label="خلط الكروت" title="خلط الكروت">' +
-          '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M16 3h5v5"/><path d="M4 20 21 3"/><path d="M21 16v5h-5"/><path d="M15 15l6 6"/><path d="M4 4l5 5"/></svg>' +
         '</button>' +
         '<button class="hbtn" data-a="filters">' + I.filter + '</button></div></div>' +
     '<div class="deck" id="deck">' + deckHTML + '</div>' +
@@ -2738,7 +2716,7 @@ function vMe(){
         '<div class="mrow" data-a="editme"><span class="ic">' + I.user + '</span><div><div class="t">تعديل البروفايل</div><div class="s">الصور، النبذة، التفاصيل</div></div><div class="end">' + I.chevL + '</div></div>' +
         legalRows +
         outRow +
-        '<div style="text-align:center;color:#4E5260;font-size:11px;margin:14px 0 4px">نسخة الصفحة v45</div>' +
+        '<div style="text-align:center;color:#4E5260;font-size:11px;margin:14px 0 4px">نسخة الصفحة v46</div>' +
       '</div><div style="height:10px"></div></div>' + tabs('me') + '</div>';
 }
 /* ============ صور: بديل مؤقت لو الصورة مش راضية تتحمّل ============ */
@@ -3070,7 +3048,6 @@ document.addEventListener('click', function(e){
     case 'geo': askGeo(); break;
     case 'fprayer': state.filters.prayer = d.v; save(); render(); break;
     case 'fmarital': state.filters.marital = d.v; save(); render(); break;
-    case 'shuffle': reshuffleDeck(); break;
     case 'freset': state.filters = DEF().filters; save(); render(); break;
     case 'fapply': ui.filters = false; render(); if(!deck().length) toast('مفيش نتايج — وسّع الفلتر'); break;
     case 'tab': go(d.v); break;
