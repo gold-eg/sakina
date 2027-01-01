@@ -1153,7 +1153,7 @@ function isFemaleP(p){ return !!(p && p.gender === 'female'); }
 /* الحالة الاجتماعية بتتخزن بصيغة المؤنث/المذكر — بنحوّلها لخانة واحدة للفلتر */
 function maritalBucket(v){
   const t = String(v || '');
-  if(/^عزباء?$/.test(t)) return 'أعزب';
+  if(/^[أإآا]?عزبا?ء?$/.test(t)) return 'أعزب';
   if(/^مطلق/.test(t)) return 'مطلق';
   if(/^أرمل|^ارمل/.test(t)) return 'أرمل';
   if(/^متزوج/.test(t)) return 'متزوج';
@@ -2716,7 +2716,7 @@ function vMe(){
         '<div class="mrow" data-a="editme"><span class="ic">' + I.user + '</span><div><div class="t">تعديل البروفايل</div><div class="s">الصور، النبذة، التفاصيل</div></div><div class="end">' + I.chevL + '</div></div>' +
         legalRows +
         outRow +
-        '<div style="text-align:center;color:#4E5260;font-size:11px;margin:14px 0 4px">نسخة الصفحة v46</div>' +
+        '<div style="text-align:center;color:#4E5260;font-size:11px;margin:14px 0 4px">نسخة الصفحة v47</div>' +
       '</div><div style="height:10px"></div></div>' + tabs('me') + '</div>';
 }
 /* ============ صور: بديل مؤقت لو الصورة مش راضية تتحمّل ============ */
